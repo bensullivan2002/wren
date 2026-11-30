@@ -5,12 +5,12 @@ description = "A small, readable coding-agent harness for the terminal, built to
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "anthropic>=2.10.0",
+    "anthropic>=2.13.0",
     # The OpenAI provider. Imported only when that provider is chosen.
-    "openai>=3.55.1",
+    "openai>=3.58.0",
     # Tool inputs are Pydantic models. The anthropic SDK already depends on
     # Pydantic, but we import it ourselves, so we say so.
-    "pydantic>=2.14.3",
+    "pydantic>=2.14.4",
     # Signing in with ChatGPT (auth/chatgpt.py): checks the ID token's
     # signature against OpenAI's published keys. `[crypto]` brings in the
     # `cryptography` package, which does the RSA maths.
