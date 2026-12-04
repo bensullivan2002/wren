@@ -658,7 +658,7 @@ def test_resuming_goes_back_to_the_sessions_provider_when_it_can(tmp_path, monke
     )
 
 
-@pytest.mark.parametrize("tail", [b'{"type":', b'{"text":"\xe2\x82', b"invalid\n", b""])
+@pytest.mark.parametrize("tail", [b'{"type":', b'{"text":"\xe2\x82', b""])
 def test_resume_repairs_only_the_incomplete_record(tmp_path, tail):
     agent, store = make(tmp_path, ["hello"])
     run(agent, "hi")
@@ -670,6 +670,28 @@ def test_resume_repairs_only_the_incomplete_record(tmp_path, tail):
     run(resumed, "back")
     assert path.read_bytes().startswith(good)
     assert [m.text for m in load(path).messages] == ["hi", "hello", "back", "again"]
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        b"invalid\n",
+        b'{"type":"message","role":"user","content":[{"type":"image"}]}\n',
+        b'{"type":"message","role":"user","content":[{"type":"image"}]}',
+    ],
+)
+def test_unreadable_complete_record_is_preserved(tmp_path, record):
+    agent, store = make(tmp_path, ["hello"])
+    run(agent, "hi")
+    path = store.path
+    before = path.read_bytes()
+    path.write_bytes(before + record)
+    line = before.count(b"\n") + 1
+
+    with pytest.raises(SessionError, match=f"damaged at line {line}:"):
+        load(path)
+    assert store.saved() == []
+    assert path.read_bytes() == before + record
 
 
 def test_colliding_project_names_only_list_their_own_sessions(tmp_path):

@@ -65,7 +65,6 @@ class Search(Tool):
             found_here = False
             with path.open(encoding="utf-8", errors="replace") as f:
                 for number, line in enumerate(f, 1):
-                    ctx.check_stop()
                     if regex.search(line):
                         total += 1
                         found_here = True

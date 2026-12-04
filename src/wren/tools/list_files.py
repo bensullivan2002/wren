@@ -50,7 +50,6 @@ class ListFiles(Tool):
             relative_folder = folder.relative_to(base)
             entries = [(d, True) for d in subfolders] + [(f, False) for f in files]
             for entry, is_folder in entries:
-                ctx.check_stop()
                 if regex.fullmatch((relative_folder / entry).as_posix()):
                     matches.append(
                         shown(ctx, folder / entry) + ("/" if is_folder else "")

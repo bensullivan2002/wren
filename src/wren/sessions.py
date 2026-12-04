@@ -218,16 +218,12 @@ def _replay(path: Path, file: BinaryIO) -> SavedSession:
                     effort=record.get("effort"),
                 )
             # Any other type is from a newer Wren: skip it, don't fail.
-        except (
-            json.JSONDecodeError,
-            KeyError,
-            ValueError,
-            TypeError,
-            AttributeError,
-        ) as e:
-            # The very last line may be half-written if Wren was
-            # killed mid-write. Anywhere else, the file is damaged.
-            if not file.read(1):
+        except (KeyError, ValueError, TypeError, AttributeError) as e:
+            # The newline is written last. Preserve complete JSON too: it
+            # may contain a block type that only a newer Wren understands.
+            if not line.endswith(b"\n") and isinstance(
+                e, (json.JSONDecodeError, UnicodeDecodeError)
+            ):
                 damaged_tail = start
                 break
             raise SessionError(
@@ -280,7 +276,6 @@ class SessionStore:
         # No file yet. It's created by the first message, so opening Wren
         # and quitting doesn't leave an empty session behind.
         self.path: Path | None = None
-        self._check_tail = False
 
     # --- Writing: the Journal the agent talks to --------------------------------
 
@@ -336,22 +331,20 @@ class SessionStore:
                     fcntl.flock(file, fcntl.LOCK_EX)
                 if file.seek(0, os.SEEK_END):
                     file.seek(-1, os.SEEK_END)
-                    needs_newline = file.read(1) != b"\n"
-                    if needs_newline or self._check_tail:
+                    if file.read(1) != b"\n":
                         # Replay under the writer lock: another window may have
                         # repaired and extended the session since it was listed.
                         file.seek(0)
                         tail = _replay(path, file).damaged_tail
                         if tail is not None:
                             file.truncate(tail)
-                        elif needs_newline:
+                        else:
                             file.write(b"\n")
                 file.write(data)
-            self._check_tail = False
         except OSError:
             # A full disk or a read-only home shouldn't stop the conversation.
             # It just isn't saved.
-            self._check_tail = True
+            pass
 
     def _start(self) -> Path:
         # 0o700 / 0o600: readable by you and nobody else on the machine.
@@ -415,7 +408,6 @@ class SessionStore:
     def continue_in(self, session: SavedSession) -> None:
         """Carry on writing to an existing session's file."""
         self.path = session.path
-        self._check_tail = session.damaged_tail is not None
 
 
 def project_folder_name(cwd: Path) -> str:
