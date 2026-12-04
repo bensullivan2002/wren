@@ -141,7 +141,12 @@ class GitHubRead(Tool):
                 # PR's head commit can select the two checks endpoints below.
                 command += ["--jq", ".head.sha"]
             output, code, stopped = _run(
-                command, ctx.root, remaining, ctx.should_stop, env=env
+                command,
+                ctx.root,
+                remaining,
+                ctx.should_stop,
+                env=env,
+                head_limit=MAX_OUTPUT_CHARS + 1,
             )
             if stopped == "timeout":
                 raise ToolError(f"GitHub read timed out after {args.timeout}s.")
@@ -154,7 +159,7 @@ class GitHubRead(Tool):
                         + output
                     )
                 )
-            return output.strip()
+            return _cap(output).strip()
 
         base = f"repos/{args.repo}"
         page = f"?per_page={args.per_page}&page={args.page}"

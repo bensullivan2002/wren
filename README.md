@@ -66,9 +66,9 @@ Wren asks before every file edit (unless you turn on auto mode, below) and every
 | ------ | ------- |
 | `y`    | Yes, this once |
 | `n`    | No. Wren is told you declined, and should ask how you'd like to proceed |
-| `a`    | Yes, and don't ask again this session for this kind of thing: all file edits, or commands starting with the same word |
+| `a`    | Yes, and don't ask again this session for this kind of thing: ordinary file edits, or commands starting with the same word |
 
-`a` is only offered for simple commands: anything with `;`, `&&`, pipes, `$` or redirects is asked about every time. "Always" answers are forgotten when you quit. Reading, listing and searching never ask.
+Edits to protected paths such as `.envrc` need fresh approval each time. For commands, `a` is only offered for simple commands: anything with `;`, `&&`, pipes, `$` or redirects is asked about every time. "Always" answers are forgotten when you quit. Reading, listing and searching never ask.
 
 **The sandbox (macOS).** Every command runs in a sandbox the operating system enforces: it can read your files (but not `~/.ssh`, `~/.aws` and other places keys live), write only inside the project and temporary folders, and has no network. It can't write `.git`, `.envrc`, `.vscode`, `.idea`, `.claude` or `.codex`, in any folder of the project (a git worktree inside it has its own), because git, direnv, editors and other agents run things from those later, outside the sandbox. So `git status` and `git diff` work there; `git commit` doesn't. A command in the sandbox runs without a question, in either mode: the operating system enforces what you'd be asked to judge, and the conversation shows what ran. A command that needs more (installing packages, committing, pushing) is run outside the sandbox, and the question says so: "Run a shell command outside the sandbox". On other systems there's no sandbox yet.
 

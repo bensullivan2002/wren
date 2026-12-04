@@ -3,6 +3,7 @@ switching models."""
 
 import json
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -655,3 +656,32 @@ def test_resuming_goes_back_to_the_sessions_provider_when_it_can(tmp_path, monke
         again.provider.name == "fake"
         and "isn't available now; continuing with scripted" in note
     )
+
+
+@pytest.mark.parametrize("tail", [b'{"type":', b'{"text":"\xe2\x82', b"invalid\n", b""])
+def test_resume_repairs_only_the_incomplete_record(tmp_path, tail):
+    agent, store = make(tmp_path, ["hello"])
+    run(agent, "hi")
+    path = store.path
+    good = path.read_bytes()
+    path.write_bytes(good + tail if tail else good.rstrip(b"\n"))
+    resumed, new_store = make(tmp_path, ["again"])
+    resume_session(resumed, new_store, new_store.find(None))
+    run(resumed, "back")
+    assert path.read_bytes().startswith(good)
+    assert [m.text for m in load(path).messages] == ["hi", "hello", "back", "again"]
+
+
+def test_colliding_project_names_only_list_their_own_sessions(tmp_path):
+    # The cwd is just metadata. Use short paths since long ones get a hash.
+    a = SessionStore(Path("/x/my-app"), "fake", "model", home=tmp_path)
+    b = SessionStore(Path("/x/my_app"), "fake", "model", home=tmp_path)
+    a.append(Message.user("first"))
+    b.append(Message.user("second"))
+    assert a.folder == b.folder
+    assert [s.title for s in a.saved()] == ["first"]
+    assert [s.title for s in b.saved()] == ["second"]
+    records = lines(a)
+    del records[0]["cwd"]
+    a.path.write_text("".join(json.dumps(record) + "\n" for record in records))
+    assert {s.title for s in b.saved()} == {"first", "second"}

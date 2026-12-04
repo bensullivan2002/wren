@@ -38,7 +38,12 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, BinaryIO, Protocol
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 from wren import __version__
 from wren.messages import (
@@ -151,6 +156,9 @@ class SavedSession:
         int | None
     )  # its size at the last model call; None if the file doesn't say
 
+    cwd: str | None = None
+    damaged_tail: int | None = None  # byte offset of the incomplete final record
+
     @property
     def modified(self) -> datetime:
         return datetime.fromtimestamp(self.path.stat().st_mtime)
@@ -162,64 +170,69 @@ class SessionError(Exception):
 
 def load(path: Path) -> SavedSession:
     """Read a session file by replaying its lines from the top."""
+    try:
+        with path.open("rb") as file:
+            return _replay(path, file)
+    except OSError as e:
+        raise SessionError(f"couldn't read {path.name}: {e}") from None
+
+
+def _replay(path: Path, file: BinaryIO) -> SavedSession:
     messages: list[Message] = []
     meta: dict[str, Any] = {}
     title = ""
     usage = Usage()
     context_tokens: int | None = None
-    try:
-        with path.open(encoding="utf-8") as file:
-            for number, line in enumerate(file, 1):
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                    kind = record.get("type")
-                    if kind == "meta":
-                        meta = record
-                    elif kind == "message":
-                        message = message_from_json(record)
-                        messages.append(message)
-                        if (
-                            not title
-                            and message.role == "user"
-                            and message.text.strip()
-                        ):
-                            title = message.text.strip()
-                    elif kind == "replaced":
-                        messages = [message_from_json(m) for m in record["messages"]]
-                    elif kind == "spent":
-                        usage += Usage(
-                            record.get("input_tokens", 0),
-                            record.get("output_tokens", 0),
-                            record.get("cache_read_tokens", 0),
-                            record.get("cache_write_tokens", 0),
-                            record.get("thinking_tokens", 0),
-                        )
-                        context_tokens = record.get("context_tokens", context_tokens)
-                    elif kind == "model":
-                        meta.update(
-                            provider=record["provider"],
-                            model=record["model"],
-                            effort=record.get("effort"),
-                        )
-                    # Any other type is from a newer Wren: skip it, don't fail.
-                except (
-                    json.JSONDecodeError,
-                    KeyError,
-                    ValueError,
-                    TypeError,
-                    AttributeError,
-                ) as e:
-                    # The very last line may be half-written if Wren was
-                    # killed mid-write. Anywhere else, the file is damaged.
-                    if _is_last_line(path, number):
-                        break
-                    raise SessionError(
-                        f"{path.name} is damaged at line {number}: {e}"
-                    ) from None
-    except OSError as e:
-        raise SessionError(f"couldn't read {path.name}: {e}") from None
+    offset = 0
+    damaged_tail = None
+    for number, line in enumerate(file, 1):
+        start = offset
+        offset += len(line)
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line.decode("utf-8"))
+            kind = record.get("type")
+            if kind == "meta":
+                meta = record
+            elif kind == "message":
+                message = message_from_json(record)
+                messages.append(message)
+                if not title and message.role == "user" and message.text.strip():
+                    title = message.text.strip()
+            elif kind == "replaced":
+                messages = [message_from_json(m) for m in record["messages"]]
+            elif kind == "spent":
+                usage += Usage(
+                    record.get("input_tokens", 0),
+                    record.get("output_tokens", 0),
+                    record.get("cache_read_tokens", 0),
+                    record.get("cache_write_tokens", 0),
+                    record.get("thinking_tokens", 0),
+                )
+                context_tokens = record.get("context_tokens", context_tokens)
+            elif kind == "model":
+                meta.update(
+                    provider=record["provider"],
+                    model=record["model"],
+                    effort=record.get("effort"),
+                )
+            # Any other type is from a newer Wren: skip it, don't fail.
+        except (
+            json.JSONDecodeError,
+            KeyError,
+            ValueError,
+            TypeError,
+            AttributeError,
+        ) as e:
+            # The very last line may be half-written if Wren was
+            # killed mid-write. Anywhere else, the file is damaged.
+            if not file.read(1):
+                damaged_tail = start
+                break
+            raise SessionError(
+                f"{path.name} is damaged at line {number}: {e}"
+            ) from None
 
     if meta.get("version", FORMAT_VERSION) > FORMAT_VERSION:
         raise SessionError(
@@ -237,12 +250,9 @@ def load(path: Path) -> SavedSession:
         title=first_line if len(first_line) <= 70 else first_line[:69] + "…",
         usage=usage,
         context_tokens=context_tokens,
+        cwd=meta.get("cwd"),
+        damaged_tail=damaged_tail,
     )
-
-
-def _is_last_line(path: Path, number: int) -> bool:
-    with path.open(encoding="utf-8") as file:
-        return sum(1 for _ in file) == number
 
 
 # --- The store: where sessions live, and the journal that writes one --------------------
@@ -270,6 +280,7 @@ class SessionStore:
         # No file yet. It's created by the first message, so opening Wren
         # and quitting doesn't leave an empty session behind.
         self.path: Path | None = None
+        self._check_tail = False
 
     # --- Writing: the Journal the agent talks to --------------------------------
 
@@ -319,12 +330,28 @@ class SessionStore:
             # Opened, written and closed for every line. Slower than keeping
             # the file open, but each line is on disk before we move on,
             # and there's no open file to lose if Wren is killed.
-            with path.open("a", encoding="utf-8") as file:
-                file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            data = (json.dumps(record, ensure_ascii=False) + "\n").encode()
+            with path.open("a+b") as file:
+                if fcntl is not None:
+                    fcntl.flock(file, fcntl.LOCK_EX)
+                if file.seek(0, os.SEEK_END):
+                    file.seek(-1, os.SEEK_END)
+                    needs_newline = file.read(1) != b"\n"
+                    if needs_newline or self._check_tail:
+                        # Replay under the writer lock: another window may have
+                        # repaired and extended the session since it was listed.
+                        file.seek(0)
+                        tail = _replay(path, file).damaged_tail
+                        if tail is not None:
+                            file.truncate(tail)
+                        elif needs_newline:
+                            file.write(b"\n")
+                file.write(data)
+            self._check_tail = False
         except OSError:
             # A full disk or a read-only home shouldn't stop the conversation.
             # It just isn't saved.
-            pass
+            self._check_tail = True
 
     def _start(self) -> Path:
         # 0o700 / 0o600: readable by you and nobody else on the machine.
@@ -332,8 +359,8 @@ class SessionStore:
         now = datetime.now()
         # Ids sort by time, are readable, and the random tail makes two
         # sessions started in the same second distinct.
-        self.path = self.folder / f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}.jsonl"
-        fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        path = self.folder / f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}.jsonl"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as file:
             meta = {
                 "type": "meta",
@@ -346,7 +373,8 @@ class SessionStore:
                 "effort": self.effort,
             }
             file.write(json.dumps(meta) + "\n")
-        return self.path
+        self.path = path
+        return path
 
     # --- Reading -------------------------------------------------------------------
 
@@ -365,7 +393,7 @@ class SessionStore:
                 session = load(path)
             except SessionError:
                 continue
-            if session.messages:
+            if session.messages and session.cwd in (None, str(self.cwd)):
                 found.append(session)
         return sorted(found, key=lambda s: s.modified, reverse=True)
 
@@ -387,6 +415,7 @@ class SessionStore:
     def continue_in(self, session: SavedSession) -> None:
         """Carry on writing to an existing session's file."""
         self.path = session.path
+        self._check_tail = session.damaged_tail is not None
 
 
 def project_folder_name(cwd: Path) -> str:

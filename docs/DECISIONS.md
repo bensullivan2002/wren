@@ -1008,3 +1008,8 @@ Text blocks are joined with newlines. Images, audio and binary resources are des
 `McpTool.parse` validates the arguments with jsonschema, using the schema's own `$schema` dialect or, by default, 2020-12 (as the 2026-07-28 spec says). Up to five problems are reported to the model at once. If the server's schema is itself invalid, Wren skips the check and leaves it to the server.
 *Why:* invariant 6: nobody is asked about a call that can't run. jsonschema is already one of the SDK's dependencies; Wren lists it in `pyproject.toml` because it imports it directly.
 *Not chosen:* sending everything to the server and letting it refuse (you'd be asked to approve calls that were bound to fail).
+
+### D148. Protected file edits require approval on every call
+*Audit fixes · design*
+
+The `edit` grant covers ordinary project files. Both file tools use `scope=None` for protected paths. This keeps a session-wide approval for routine work from authorizing a change to an editor task or agent hook.
