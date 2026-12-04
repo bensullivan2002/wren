@@ -341,9 +341,9 @@ class SessionStore:
                         else:
                             file.write(b"\n")
                 file.write(data)
-        except OSError:
-            # A full disk or a read-only home shouldn't stop the conversation.
-            # It just isn't saved.
+        except (OSError, SessionError):
+            # Keep the conversation running in memory if writing fails or
+            # the existing transcript cannot be safely extended.
             pass
 
     def _start(self) -> Path:

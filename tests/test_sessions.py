@@ -190,6 +190,29 @@ def test_a_disk_problem_does_not_stop_the_conversation(tmp_path):
     assert agent.messages[-1].text == "hello"
 
 
+def test_unreadable_tail_in_an_open_session_keeps_the_conversation_running(tmp_path):
+    agent, store = make(tmp_path, ["hello", "still here"])
+    run(agent, "hi")
+    path = store.path
+    # Another writer left a complete message this version cannot read.
+    contents = (
+        path.read_bytes()
+        + b'{"type":"message","role":"user","content":[{"type":"image"}]}'
+    )
+    path.write_bytes(contents)
+
+    run(agent, "carry on")
+
+    assert [message.text for message in agent.messages] == [
+        "hi",
+        "hello",
+        "carry on",
+        "still here",
+    ]
+    assert history_problems(agent.messages) == []
+    assert path.read_bytes() == contents
+
+
 # --- Reading back --------------------------------------------------------------------
 
 
