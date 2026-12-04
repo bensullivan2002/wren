@@ -395,7 +395,7 @@ async def test_an_edit_asks_first_and_y_lets_it_happen(tmp_path):
         )  # so that "y" is an answer, not a letter in the prompt
         shown = screen_text(app)
         assert "Edit a.txt" in shown and "-one" in shown and "+1" in shown
-        assert "always allow all file edits this session" in shown
+        assert "always allow ordinary file edits this session" in shown
         assert (
             tmp_path / "a.txt"
         ).read_text() == "one\ntwo\n"  # nothing has happened yet

@@ -25,8 +25,7 @@ far the most powerful thing Wren can do, and four facts follow from that.
 3. Commands can hang. A test that waits for input or a server that never
    exits would freeze the whole agent, so every command has a timeout, gets
    no keyboard input, and is killed together with anything it started. It
-   is also the one tool slow enough to need stopping part-way, so it checks
-   `ctx.should_stop` a few times a second while it waits.
+   checks `ctx.should_stop` a few times a second while it waits.
 
 4. A command can be unreadable. `grep -rl TODO src | xargs sed -i ...` is a
    fine thing to run and a hopeless thing to be asked about: approving what
@@ -49,6 +48,8 @@ import signal
 import subprocess
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
+from typing import IO
 
 from pydantic import Field
 
@@ -160,13 +161,6 @@ class Shell(Tool):
             command, ctx.root, args.timeout, ctx.should_stop
         )
 
-        # For a command, the end of the output is usually what matters (the
-        # error, the test summary), so when it's too long we keep the tail.
-        if len(output) > MAX_OUTPUT_CHARS:
-            output = (
-                f"[Output truncated: showing the last {MAX_OUTPUT_CHARS:,} of {len(output):,} characters.]\n"
-                + output[-MAX_OUTPUT_CHARS:]
-            )
         count = len(output.splitlines())
         size = (
             "no output"
@@ -225,6 +219,7 @@ def _run(
     should_stop: Callable[[], bool],
     *,
     env: dict[str, str] | None = None,
+    head_limit: int | None = None,
 ) -> tuple[str, int, str | None]:
     """Run `command`: a command line for the shell, or a list of arguments
     (a sandboxed shell, or a dedicated tool's fixed program arguments).
@@ -247,33 +242,51 @@ def _run(
         start_new_session=posix,
     )
     deadline = time.monotonic() + timeout
-    try:
-        while True:
-            try:
-                # Wait a moment for it to finish. communicate() can be called
-                # again after a timeout without losing any output.
-                output, _ = process.communicate(timeout=POLL_SECONDS)
-                return output, process.returncode, None
-            except subprocess.TimeoutExpired:
-                stopped = (
-                    "cancelled"
-                    if should_stop()
-                    else "timeout"
-                    if time.monotonic() >= deadline
-                    else None
-                )
-            if stopped:
-                _kill(process, posix)
-                output, _ = (
-                    process.communicate()
-                )  # collect whatever it printed before it was stopped
-                return output, process.returncode, stopped
-    except (
-        BaseException
-    ):  # Ctrl-C while the command runs: don't leave it running behind us
-        _kill(process, posix)
-        process.wait()
-        raise
+    assert process.stdout is not None  # noqa: S101 - stdout=PIPE above
+    stopped = None
+    with process.stdout as pipe, ThreadPoolExecutor(max_workers=1) as reader:
+        output = reader.submit(_read_output, pipe, head_limit)
+        try:
+            # A child can keep the pipe open after the shell has exited, or
+            # close stdout early and keep running. Wait for both.
+            while True:
+                wait([output], timeout=POLL_SECONDS)
+                if output.done():
+                    try:
+                        return output.result(), process.wait(timeout=POLL_SECONDS), None
+                    except subprocess.TimeoutExpired:
+                        pass
+
+                if should_stop():
+                    stopped = "cancelled"
+                elif time.monotonic() >= deadline:
+                    stopped = "timeout"
+                if stopped:
+                    _kill(process, posix)
+                    break
+            return output.result(), process.wait(), stopped
+        except BaseException:
+            _kill(process, posix)
+            process.wait()
+            raise
+
+
+def _read_output(pipe: IO[str], head_limit: int | None) -> str:
+    """Drain the pipe in chunks. GitHub needs the beginning, shell the end."""
+    kept = ""
+    total = 0
+    while chunk := pipe.read(8192):
+        total += len(chunk)
+        if head_limit is None:
+            kept = (kept + chunk)[-MAX_OUTPUT_CHARS:]
+        elif len(kept) < head_limit:
+            kept += chunk[: head_limit - len(kept)]
+    if head_limit is None and total > MAX_OUTPUT_CHARS:
+        return (
+            f"[Output truncated: showing the last {MAX_OUTPUT_CHARS:,} of {total:,} characters.]\n"
+            + kept
+        )
+    return kept
 
 
 def _kill(process: subprocess.Popen, posix: bool) -> None:

@@ -410,7 +410,7 @@ def test_always_stops_the_asking_for_that_scope_only(tools, user, monkeypatch):
     ok(tools.run("shell", {"description": WHY, "command": "true"}))
     assert [r.scope for r in user.seen] == ["edit", "shell:echo", "shell:true"]
     assert tools.permissions.always == {
-        "edit": "all file edits",
+        "edit": "ordinary file edits",
         "shell:echo": "commands starting with `echo`",
         "shell:true": "commands starting with `true`",
     }
@@ -1065,3 +1065,29 @@ def test_a_command_that_ran_in_the_sandbox_is_still_asked_about_outside_it(tools
         )
     )
     assert [r.scope for r in user.seen] == ["shell-outside:true"]
+
+
+def test_protected_changes_still_prompt_after_always(tools, user, project):
+    user.decision = Decision.ALWAYS
+    ok(tools.run("write_file", {"path": "normal", "content": "1"}))
+    (project / ".envrc").write_text("old")
+    user.decision = Decision.DENY
+    err(tools.run("write_file", {"path": ".envrc", "content": "new"}))
+    err(
+        tools.run(
+            "edit_file", {"path": ".envrc", "old_string": "old", "new_string": "new"}
+        )
+    )
+    assert [request.scope for request in user.seen] == ["edit", None, None]
+    assert (project / ".envrc").read_text() == "old"
+
+
+@pytest.mark.parametrize(
+    "tool, args",
+    [("search", {"pattern": "absent"}), ("list_files", {"pattern": "**/*"})],
+)
+def test_directory_walks_can_be_cancelled(tools, project, tool, args):
+    (project / "folder").mkdir()
+    checks = iter([False, True])
+    tools.context.should_stop = lambda: next(checks)
+    assert "Stopped by the user" in err(tools.run(tool, args)).content

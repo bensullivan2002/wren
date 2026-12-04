@@ -620,3 +620,14 @@ def test_history_problems_spots_an_unanswered_tool_request():
 def test_history_problems_spots_a_history_ending_mid_turn():
     history = [Message.user("go")]
     assert any("end with an assistant" in p for p in history_problems(history))
+
+
+def test_reply_reserve_can_exhaust_the_window_without_compacting_every_turn():
+    agent, provider = make_agent(["one", "two"])
+    provider.window = agent.max_tokens
+    run(agent, "first")
+    assert agent.context_budget == 0
+    assert not any(isinstance(e, CompactionStarted) for e in run(agent, "second"))
+    assert history_problems(agent.messages) == []
+    agent.context_cap = 12
+    assert agent.context_budget == 12

@@ -74,7 +74,7 @@ class PermissionRequest:
     # of thing". None means there's no safe way to generalise this request,
     # so "always" isn't offered and it's asked about every time.
     scope: str | None = None
-    scope_label: str = ""  # the scope in words: "all file edits"
+    scope_label: str = ""  # the scope in words: "ordinary file edits"
 
     change: FileChange | None = None  # for file edits: the same change, structured
 

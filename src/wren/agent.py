@@ -415,15 +415,17 @@ class Agent:
         Just short of the model's window: the window, less room for a reply,
         less a margin (config.COMPACTION_MARGIN explains both). With a
         200,000-token window and 32,000-token replies, that's 148,000.
-        The user's cap, if set, can only bring it lower. If the window isn't
-        known, only the cap applies; with neither, it's 0.
+        A positive window budget is limited by the user's cap. If the window
+        is unknown or has no room left, only an explicit cap applies.
         """
         if self.context_cap == 0:
             return 0
         budgets = []
         window = self.context_window
         if window:
-            budgets.append(window - self.max_tokens - int(window * COMPACTION_MARGIN))
+            available = window - self.max_tokens - int(window * COMPACTION_MARGIN)
+            if available > 0:
+                budgets.append(available)
         if self.context_cap:
             budgets.append(self.context_cap)
         return min(budgets, default=0)

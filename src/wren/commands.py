@@ -593,6 +593,8 @@ def no_budget_reason(agent: Agent) -> str:
     """Why there's no budget to measure the conversation against, in a few words."""
     if agent.context_cap == 0:
         return "compaction off"
+    if agent.context_window:
+        return "no room after reply reserve and margin"
     if agent.context_window_checked:
         return "window unknown: never compacted"
     return "window not looked up yet"
@@ -614,6 +616,8 @@ def _budget_explained(agent: Agent) -> list[str]:
         shown = "Context window: not looked up yet (Wren asks at the start of the next turn)"
     if cap == 0:
         why = "Compacts: never by itself (--context-budget 0); /compact still works"
+    elif window and not budget:
+        why = "Compacts: never by itself because the reply reserve and margin use the whole window; /compact still works"
     elif not budget:
         why = "Compacts: never by itself, since the window isn't known; /compact still works"
     elif budget == cap:

@@ -56,7 +56,8 @@ class Search(Tool):
         total = 0
         files_with_matches = 0
 
-        for path in _candidates(base):
+        for path in _candidates(base, ctx):
+            ctx.check_stop()
             if args.include and not fnmatch.fnmatch(path.name, args.include):
                 continue
             if not _searchable(ctx, path):
@@ -88,11 +89,11 @@ class Search(Tool):
         return ToolResult(output, summary=summary)
 
 
-def _candidates(base: Path) -> Iterator[Path]:
+def _candidates(base: Path, ctx: ToolContext) -> Iterator[Path]:
     if base.is_file():
         yield base
         return
-    for folder, _, files in walk(base):
+    for folder, _, files in walk(base, ctx):
         for name in files:
             yield folder / name
 
