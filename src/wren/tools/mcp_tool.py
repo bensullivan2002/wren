@@ -99,8 +99,8 @@ class McpTool(Tool):
         self.info = info
         self.caller = caller
         self.tool_name = info.name
-        self.name = wren_name(server, info.name)  # pyright: ignore[reportAttributeAccessIssue] - per instance, unlike Wren's own tools
-        self.description = (info.description or info.title or info.name).strip()  # pyright: ignore[reportAttributeAccessIssue]
+        self.name = wren_name(server, info.name)  # pyrefly: ignore[read-only] - per instance, unlike Wren's own tools
+        self.description = (info.description or info.title or info.name).strip()  # pyrefly: ignore[read-only]
         self._schema = info.input_schema if isinstance(info.input_schema, dict) else {}
         self._validator = _validator_for(self._schema)
 

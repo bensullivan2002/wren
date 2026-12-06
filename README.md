@@ -292,26 +292,26 @@ Additional entries: [GitHub reads without opening the shell's fence (issue #12)]
 uv sync --locked
 uv run pre-commit install           # once: quick checks on each commit
 uv run pytest                       # the tests
-uv run basedpyright                 # static type checks on src/
+uv run pyrefly check                # static type checks on src/
 uv run pre-commit run --all-files    # lint, format, types and file checks
 git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame looks past the big reformat
 ```
 
-uv is the one way in (D165): `uv sync` installs Wren and the `dev` dependency group (pytest, pre-commit, basedpyright) at the versions in `uv.lock`, and `uv run` uses them. CI and the type-checking hook run the same commands.
+uv is the one way in (D165): `uv sync` installs Wren and the `dev` dependency group (pytest, pre-commit, Pyrefly) at the versions in `uv.lock`, and `uv run` uses them. CI and the type-checking hook run the same commands.
 
 The tests use a fake model, so they need no API key and no network. The app's tests run it headless and press its keys.
 
-[basedpyright](https://docs.basedpyright.com) checks `src/` in **standard** mode, targeting Python 3.10 on all platforms. There is no baseline: the check must pass cleanly. Tests aren't type-checked yet. The hook checks all of `src/` when Python source, dependencies or its configuration changes, because a changed signature can break another module.
+[Pyrefly](https://pyrefly.org) checks `src/` with its default rules, targeting Python 3.10 on Linux and macOS (D166). There is no baseline: the check must pass cleanly. It takes about a quarter of a second. Tests aren't type-checked yet. The hook checks all of `src/` when Python source, dependencies or its configuration changes, because a changed signature can break another module.
 
 **CI** runs on every pull request and every push to `main`:
 
 - the pre-commit checks: [ruff](https://docs.astral.sh/ruff/) lint and format, plus whitespace and file checks;
 - no new comments: the code carries none beyond each module's docstring, and `comment-baseline.json` lists the few allowed (D149). After deleting one, prune it with `python3 .claude/skills/delete-comment/scripts/comments.py baseline --baseline comment-baseline.json --update`. In Claude Code, `/delete-comment` reruns the audit;
-- a separate **Type check** job running basedpyright with the same configuration and locked version as the hook;
+- a separate **Type check** job running Pyrefly with the same configuration and locked version as the hook;
 - `pip-audit` on the locked dependencies;
 - the tests on Linux and macOS, with Python 3.10 and 3.14. The sandbox's tests only run on macOS.
 
-Dependabot proposes dependency updates weekly. The choices behind all of this are D108 to D115, D135, D149 and D165 in [Decisions](docs/DECISIONS.md).
+Dependabot proposes dependency updates weekly. The choices behind all of this are D108 to D115, D149, D165 and D166 in [Decisions](docs/DECISIONS.md).
 
 ```
 src/wren/

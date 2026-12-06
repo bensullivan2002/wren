@@ -34,7 +34,7 @@ import json
 import os
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta, timezone
@@ -148,13 +148,13 @@ class CredentialStore:
             return host_id
 
     @contextmanager
-    def locked(self) -> Iterator[None]:
+    def locked(self) -> Generator[None, None, None]:
         with self._locked(self._lock_path):
             yield
 
     @contextmanager
     # D153: not re-entrant: taking it again while holding it waits for ever.
-    def _locked(self, path: Path) -> Iterator[None]:
+    def _locked(self, path: Path) -> Generator[None, None, None]:
         self._make_root()
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         try:

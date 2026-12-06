@@ -29,7 +29,7 @@ lexer, not a parser: read each comment in its context before acting on it.
 ## 2. Classify
 
 Exempt (keep, never baseline by hand; the baseline's `exceptions` cover them):
-module docstrings; `# noqa: CODE - reason`, `# type:` and `# pyright:` directives
+module docstrings; `# noqa: CODE - reason`, `# type:`, `# pyright:` and `# pyrefly:` directives
 (D110); `# vX.Y.Z` after a pinned action commit (Dependabot reads it); the generated
 SVG in `docs/images/`. Docstrings that code reads are baselined, not deleted: the
 demo MCP server's tool descriptions, and the fixture in `tests/test_tools.py`
