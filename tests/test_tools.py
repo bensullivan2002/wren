@@ -5,6 +5,8 @@ Each test builds a small throwaway project in pytest's `tmp_path`.
 
 import os
 import shlex
+import shutil
+import subprocess
 import sys
 import time
 
@@ -329,6 +331,36 @@ def test_search_skips_ignored_folders_and_binary_files(tools):
     content = ok(tools.run("search", {"pattern": "hello", "ignore_case": True})).content
     assert "git" not in content and "node" not in content and "logo" not in content
     assert "notes.txt" in content
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git isn't installed")
+def test_file_tools_skip_what_git_ignores(tmp_path, user, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / ".gitignore").write_text("build/\n*.log\n")
+    (repo / "build").mkdir()
+    (repo / "build" / "out.txt").write_text("needle\n")
+    (repo / "debug.log").write_text("needle\n")
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / ".gitignore").write_text("cache.txt\n")
+    (repo / "pkg" / "cache.txt").write_text("needle\n")
+    (repo / "pkg" / "mod.py").write_text("needle\n")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules" / "kept.js").write_text("needle\n")
+    tools = ToolRegistry(default_tools(), root=repo, permissions=Permissions(user))
+
+    listing = ok(tools.run("list_files", {"pattern": "**"})).content.splitlines()
+    assert listing == [
+        "node_modules/",
+        "pkg/",
+        ".gitignore",
+        "node_modules/kept.js",
+        "pkg/.gitignore",
+        "pkg/mod.py",
+    ]
+    found = ok(tools.run("search", {"pattern": "needle"})).content
+    assert found == "node_modules/kept.js:1: needle\npkg/mod.py:1: needle"
 
 
 def test_search_can_filter_by_file_name_and_path(tools):

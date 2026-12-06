@@ -7,6 +7,7 @@ from __future__ import annotations
 import difflib
 import os
 import re
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -62,10 +63,48 @@ def shown(ctx: ToolContext, path: Path) -> str:
 
 
 def walk(base: Path, ctx: ToolContext) -> Iterator[tuple[Path, list[str], list[str]]]:
+    ignored = git_ignored(base)
     for dirpath, dirnames, filenames in os.walk(base):
         ctx.check_stop()
-        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        folder = Path(dirpath).relative_to(base)
+        if ignored is None:
+            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        else:
+            dirnames[:] = sorted(
+                d
+                for d in dirnames
+                if d != ".git" and (folder / d).as_posix() not in ignored
+            )
+            filenames = [f for f in filenames if (folder / f).as_posix() not in ignored]
         yield Path(dirpath), dirnames, sorted(filenames)
+
+
+def git_ignored(base: Path) -> set[str] | None:
+    try:
+        result = subprocess.run(
+            [  # noqa: S607 - git from the PATH, as in your terminal
+                "git",
+                "-c",
+                "core.fsmonitor=false",
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "--directory",
+                "-z",
+            ],
+            cwd=base,
+            capture_output=True,
+            timeout=10,
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    paths = result.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return {path.rstrip("/") for path in paths if path}
 
 
 def is_binary(path: Path) -> bool:

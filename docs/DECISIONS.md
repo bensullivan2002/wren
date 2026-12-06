@@ -117,7 +117,7 @@ Each tool limits its own output (500 lines per read, 200 listing entries, 100 se
 *Step 2 · design*
 
 `search` uses Python's `re`, `list_files` uses `os.walk` with a small glob translator, and both skip a fixed set of folders (`.git`, `node_modules`, `.venv`…). No external programs, so it works anywhere Python does.
-*Cost:* slower than ripgrep on big projects; `.gitignore` isn't honoured yet.
+*Cost:* slower than ripgrep on big projects; `.gitignore` isn't honoured yet (it is since D163).
 
 ### D21. Tools run one at a time
 *Step 2 · design*
@@ -1096,7 +1096,7 @@ A ratchet keeps it that way. `comment-baseline.json` lists, one by one, the comm
 - `resolve` calls `Path.resolve()` before the root check, so neither `..` nor a symlink can escape. *Tested.* `search` checks where a symlink lands too. Nothing in `.git` may be written: git runs its hooks by itself. `is_protected` checks every folder in a path, as the sandbox does (a subfolder's `.vscode`, a worktree's `.git`): asking too often costs a question, too rarely a hole.
 - Edits read and write bytes at the edges and keep the file's own line ending: text mode would turn every `\r\n` into `\n`, and the diff would be the whole file. A NUL byte means binary, and binary files are never overwritten.
 - `edit_file` plans the edit before asking, so an edit that can't work fails without troubling you, and you see the real diff. It plans again after you approve, because the file may have changed while you decided. *Tested.* The result shows the changed lines, which saves a `read_file`.
-- `_glob_regex` translates globs by hand, because `glob.translate` arrived only in Python 3.13; Wren supports 3.10. `walk` skips `IGNORED_DIRS` (a fixed list: `.git`, `node_modules` and the like) and doesn't follow symlinked folders. Reading `.gitignore` instead is [issue #50](https://github.com/bensullivan2002/wren/issues/50).
+- `glob_to_regex` translates globs by hand, because `glob.translate` arrived only in Python 3.13; Wren supports 3.10. `walk` skips what git ignores (D163), and doesn't follow symlinked folders.
 - `read_file` numbers lines so the model can refer to them, and ends a partial read with how to get the rest. A pattern without `/` in `list_files` looks in one folder, as a shell would. `ToolInput` uses `extra="forbid"` and `strict=True`: a wrong argument or type means the model misread the schema, so it's told rather than guessed at. Schemas lose Pydantic's titles and the class's docstring (tokens paid on every request); validation errors read "path: Input should be..." with the value shown.
 - `github_read` uses a fixed `jq` expression, never one from the model, and reads a PR's head SHA once, so both checks requests describe one commit.
 
@@ -1148,6 +1148,14 @@ A ratchet keeps it that way. `comment-baseline.json` lists, one by one, the comm
 - `.pre-commit-config.yaml`: ruff lints before it formats, because lint fixes can change the layout. basedpyright checks all of `src`, not just staged files, since a changed signature can break another module.
 - `pyproject.toml`: `pydantic` is listed though the Anthropic SDK brings it, because Wren imports it; PyJWT's `[crypto]` extra does the RSA. `jsonschema` and `anyio` are used directly, though the MCP SDK brings them. basedpyright checks at the oldest supported Python, on every platform. The `/delete-comment` skill's scripts are left out of ruff: they're kept close to the skill's upstream, and tested by their own suite.
 - `docs/branding/generate.py`: the eye and wing are holes, not a second colour, so the mark works in monochrome; one compound path with even-odd fill. The lettering is drawn as paths, so it renders the same on GitHub. A terminal cell is about twice as tall as wide, so a pixel is two columns. The mark is bundled into the package, because an installed app can't reach `docs/`.
+
+### D163. Listing and searching skip what git ignores
+*[Issue #50](https://github.com/bensullivan2002/wren/issues/50) · design*
+
+In a git repository, `walk` (behind `list_files` and `search`) asks git once for the ignored paths: `git ls-files --others --ignored --exclude-standard --directory -z`. It then skips those, and `.git`. That covers nested `.gitignore` files, `.git/info/exclude` and your global excludes, exactly as git reads them. Outside a repository, or without git, it skips `IGNORED_DIRS` as before. git runs with the footer's precautions: `core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0` (D161).
+*Why:* a project's build output and caches flooded listings and buried search hits, and the fixed list hid folders a project does track. `--directory` reports an ignored folder as one entry, so a huge `node_modules` costs one line, not its whole contents.
+*Not chosen:* `pathspec`, a library that reads `.gitignore` files (a new dependency, and only an approximation of git's rules). `git ls-files --cached --others` as the list to walk (simpler, but it lists no folders, and `list_files` shows them). Applying both git's rules and the fixed list (it would go on hiding tracked folders such as a vendored `node_modules`).
+*Cost:* one `git` call per listing or search. A folder that isn't ignored, such as an untracked `node_modules` in a repository without a `.gitignore`, is now walked.
 
 ### D164. A test, not a pointer, guards a risky choice
 *Comment audit follow-up · you*
