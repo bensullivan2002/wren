@@ -1204,3 +1204,11 @@ Each run gets a fresh temporary project and an empty home (so a developer's `~/.
 *Why:* a measuring tool needs its own evidence. If an ideal model can't pass a case, or an empty turn passes, the numbers mean nothing.
 *Not chosen:* running the cases in the working tree (a model could edit the repo). Sharing one provider across trials (a scripted or stateful provider would carry state between runs). Putting the ideal scripts beside each case (the cases would then read as answer keys).
 *Cost:* the scripts in the test file must be updated when a case's fixture changes.
+
+### D170. `--json FILE` saves every run's details
+*Evals follow-up · you (asked for it) · design for the format*
+
+`python -m evals --json run.json` writes one JSON document after the run: a header (provider, model, effort, UTC start time) and one record per trial with its checks (each with pass or fail), model calls, seconds, cost, token usage, error, tool calls (name, input, output cut to 2,000 characters, whether it was declined) and the final reply. The file is written once, at the end. Ctrl-C stops the run but still prints the summary and writes the runs that finished, and exits 130. A path whose folder doesn't exist is refused before the first model call, so a typo can't waste a paid run.
+*Why:* the terminal report is gone when the window closes, and comparing two models, two effort levels or two versions of the prompt needs the numbers from both. Everything a person needs to see why a check failed is in the record, so a failed run can be read later without rerunning it.
+*Not chosen:* a file written after every trial (a crash mid-run keeps more, but a half-written document is the usual result of a crash, and a run is minutes long). One file per run in a fixed folder, or the date in the name (more to explain; `--json runs/$(date +%F).json` does it in the shell). Storing `cost_usd` as a number (Decimal doesn't survive JSON without rounding, so it's a string, or `null` where the model has no published price). A tool output in full (a read of a large file would dominate the file).
+*Cost:* nothing reads these files yet; a comparison command is the next step.

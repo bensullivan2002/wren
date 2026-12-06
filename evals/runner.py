@@ -50,6 +50,7 @@ class Result:
     trace: Trace
     seconds: float
     cost: Decimal | None
+    trial: int = 1
 
     @property
     def passed(self) -> bool:
@@ -60,7 +61,7 @@ class Result:
         return [outcome.description for outcome in self.outcomes if not outcome.passed]
 
 
-def run_case(case: Case, provider: Provider) -> Result:
+def run_case(case: Case, provider: Provider, trial: int = 1) -> Result:
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="wren-eval-") as scratch:
         base = Path(scratch).resolve()
@@ -78,7 +79,7 @@ def run_case(case: Case, provider: Provider) -> Result:
 
     prices = provider.prices()
     cost = prices.cost(trace.usage) if prices is not None else None
-    return Result(case.name, outcomes, trace, time.monotonic() - started, cost)
+    return Result(case.name, outcomes, trace, time.monotonic() - started, cost, trial)
 
 
 def build_agent(case: Case, provider: Provider, root: Path, home: Path) -> Agent:
