@@ -87,7 +87,7 @@ def test_an_edit_is_shown_as_a_diff_and_happens_once_approved(tmp_path):
     assert "Edit hello.txt" in result.stdout
     assert "│ -first line" in result.stdout and "│ +1st line" in result.stdout
     assert (
-        "Allow? [y]es / [n]o / [a]lways allow all file edits this session"
+        "Allow? [y]es / [n]o / [a]lways allow ordinary file edits this session"
         in result.stdout
     )
     assert "→ hello.txt +1 −1" in result.stdout
@@ -121,7 +121,10 @@ def test_always_is_remembered_for_the_session_and_listed(tmp_path):
     assert (tmp_path / "a.txt").read_text() == "one\n" and (
         tmp_path / "b.txt"
     ).read_text() == "two\n"
-    assert "Allowed without asking, until you quit:\n  all file edits" in result.stdout
+    assert (
+        "Allowed without asking, until you quit:\n  ordinary file edits"
+        in result.stdout
+    )
 
 
 def test_running_out_of_input_at_a_permission_prompt_means_no(tmp_path):

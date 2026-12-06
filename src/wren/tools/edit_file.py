@@ -70,13 +70,14 @@ class EditFile(Tool):
         # that can't succeed fails now instead of bothering the user, and
         # the user is shown the real diff rather than the model's arguments.
         plan = self._plan(args, ctx)
+        contained = not runs_by_itself(ctx, plan.path)
         return PermissionRequest(
             title=f"Edit {plan.name}",
             detail=diff(plan.before, plan.after, plan.name),
-            scope="edit",
-            scope_label="all file edits",
+            scope="edit" if contained else None,
+            scope_label="ordinary file edits",
             change=plan.change,
-            contained=not runs_by_itself(ctx, plan.path),
+            contained=contained,
         )
 
     def run(self, args: Input, ctx: ToolContext) -> ToolResult:

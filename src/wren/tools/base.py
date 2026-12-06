@@ -62,6 +62,10 @@ class ToolContext:
     # default never says stop; a front end that can cancel replaces it.
     should_stop: Callable[[], bool] = lambda: False
 
+    def check_stop(self) -> None:
+        if self.should_stop():
+            raise ToolError("Stopped by the user.")
+
 
 class ToolInput(BaseModel):
     """Base class for every tool's arguments. It sets two rules for all of them.

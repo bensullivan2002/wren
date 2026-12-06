@@ -45,13 +45,14 @@ class WriteFile(Tool):
             title, detail = f"Create {name}", args.content
         else:
             title, detail = f"Overwrite {name}", diff(before, args.content, name)
+        contained = not runs_by_itself(ctx, path)
         return PermissionRequest(
             title=title,
             detail=detail,
-            scope="edit",
-            scope_label="all file edits",
+            scope="edit" if contained else None,
+            scope_label="ordinary file edits",
             change=FileChange(path, before, args.content),
-            contained=not runs_by_itself(ctx, path),
+            contained=contained,
         )
 
     def run(self, args: Input, ctx: ToolContext) -> ToolResult:

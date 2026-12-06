@@ -177,7 +177,7 @@ With `chatgpt`, `make_provider` builds a `ChatGPTSession` (`auth/chatgpt.py`), c
 
 `/clear` makes the next message start a new file; the old one is kept.
 
-**Reading.** `sessions.load` replays a file from the top. A broken last line (a crash mid-write) is ignored; a broken line elsewhere, or a newer format version, is an error. Unknown line types are skipped.
+**Reading.** `sessions.load` replays a file from the top. If a write ends partway through the final JSON or UTF-8 sequence, the loader recovers the preceding records. The next append removes the incomplete tail or restores a missing newline after a readable record. A malformed newline-terminated line, an unsupported message block, or a newer format version raises a session error. The session picker checks the recorded working directory because two paths can map to the same folder name. Older records without a working directory remain visible. Unknown line types are skipped.
 
 **Resuming** (`commands.resume_session`): point the store at the session's file, then `Agent.restore(messages)`. `restore` ties off a turn that was cut short (the same code as an interruption, with wording that says the tool's outcome is unknown), checks `history_problems`, and refuses the session, keeping the current conversation, if it still isn't valid. The session's model and effort are restored when the provider matches, and so are the conversation's token totals and its measured size. Permissions (auto mode included) and the system prompt are not restored: the prompt is rebuilt from today's memory files.
 
@@ -211,7 +211,7 @@ Saving happens in one place, the app's model and effort pickers. A `Picker` buil
 
 It changes nothing unless it has a good summary in hand: a provider error, a reply that calls a tool or is empty, a summary cut off by `max_tokens`, or the user stopping it all leave the history as it was. A failed automatic compaction doesn't stop the turn.
 
-**The budget follows the model's window.** `Agent.context_budget` is a property: the window, less `max_tokens` (room for one reply), less `COMPACTION_MARGIN` (10%) of the window, so a turn that grows the conversation a lot still fits. `context_cap` (`--context-budget`) can only lower it, and a cap of 0 turns automatic compaction off. If the window isn't known, only the cap applies; with no cap either, the budget is 0 and Wren never compacts by itself.
+**The budget follows the model's window.** `Agent.context_budget` is a property: the window, less `max_tokens` (room for one reply), less `COMPACTION_MARGIN` (10%) of the window, so a turn that grows the conversation a lot still fits. `context_cap` (`--context-budget`) can only lower it, and a cap of 0 turns automatic compaction off. If the window is unknown or the reply reserve and margin exhaust it, only the cap applies; with no cap either, the budget is 0 and Wren never compacts by itself.
 
 The agent asks for the window with `look_up_context_window()`, once per (provider, model), and keeps the answer in `_window`, a single tuple of the key and the window. It's keyed rather than cleared by `set_model`, because the model can change without it: `/resume` sets it directly, and `/provider` swaps the provider. `run_turn` calls the lookup before its size check. The app also calls it from a worker at start-up and within a second of a model change, so the footer can show the bar before the first message. A lookup that fails stores nothing, so the next turn asks again; one that finishes after the model has changed is dropped.
 
@@ -272,7 +272,7 @@ Footer labels are cyan rather than dim, with bold headline values, magenta spend
 | Tool | Asks? | In auto mode | "Always" scope | Covers |
 | --- | --- | --- | --- | --- |
 | `list_files`, `read_file`, `search`, `github_read` | never | never | | |
-| `edit_file`, `write_file` | yes | only for a path through `.envrc`, `.vscode`, `.idea`, `.claude` or `.codex` | `edit` | all file edits (working directory only, never `.git`) |
+| `edit_file`, `write_file` | yes | only for a path through `.envrc`, `.vscode`, `.idea`, `.claude` or `.codex` | `edit` for ordinary paths only | ordinary file edits in the working directory |
 | `shell`, in the sandbox | never | never | | |
 | `shell`, `outside_sandbox`, simple command | yes | yes | `shell-outside:<first word>` | commands outside the sandbox starting with that word |
 | `shell`, `outside_sandbox`, with any shell syntax (`;`, `&&`, pipes, `$`, redirects, brackets, line breaks) | every time | every time | none | |
@@ -301,7 +301,7 @@ No network rule is allowed, so there is no network. Paths are parameters (`-D`),
 
 `repo`, issue/PR lists and views use fixed repository REST endpoints. `issue_comments` returns conversation comments; `pr_comments` additionally reads inline review comments. `pr_diff` sends a fixed diff Accept header. `pr_checks` reads the head SHA with the fixed jq expression `.head.sha`, validates it as hexadecimal, and reads that commit's check runs and combined statuses. Each collection gets one explicit page (default 30, maximum 100 items); there is no automatic pagination. The REST issue list also contains PRs.
 
-The executable is found on PATH and resolved; an executable in the project or temporary folders is refused because sandboxed commands can write there. The installed CLI, inherited authentication and local gh configuration are trusted. A copied subprocess environment disables `GH_DEBUG`, forced terminal output and interactive prompts; credentials are handled by gh, not printed by Wren. `shell._run` takes the argument list (`shell=False`) and this environment, retaining its no-stdin, polling and process-group kill behaviour. One monotonic deadline covers all requests; cancellation is checked between requests too. Success and failure results are capped at 20,000 characters. Like shell, the runner buffers subprocess output before truncation; it is not a streaming memory limit.
+The executable is found on PATH and resolved; an executable in the project or temporary folders is refused because sandboxed commands can write there. The installed CLI, inherited authentication and local gh configuration are trusted. A copied subprocess environment disables `GH_DEBUG`, forced terminal output and interactive prompts; credentials are handled by gh, not printed by Wren. `shell._run` takes the argument list (`shell=False`) and this environment, retaining its no-stdin, polling and process-group kill behaviour. One monotonic deadline covers all requests; cancellation is checked between requests too. Success and failure results are capped at 20,000 characters. A reader drains output in bounded chunks. GitHub reads keep the beginning of the response and shell commands keep the end.
 
 `/permissions`, `/auto` and `plain_call` describe the read-only path in both front ends. GitHub writes and unsupported reads remain ordinary shell calls with existing prompts and “always” scopes. This tool creates no permission grant. Remote content, including private repository data, goes into history and sessions; it is untrusted text, not authority to change permissions.
 
@@ -344,7 +344,7 @@ These are *invariants*: things the code guarantees, so the rest of the code can 
 18. **Steering and memory can't grant permission.** They are text in the prompt; the permission check in the registry doesn't read them.
 19. **Personal steering is looked for only in the home directory's `.wren/`; project steering and memory only from the working directory up to the top of its git repository.** `/remember` writes only working-directory `MEMORY.md`, never steering or ancestor memory.
 20. **Every message enters the history through `Agent._add`,** so the journal sees each one, in order, as it happens.
-21. **A session file is only ever appended to.** Nothing already written is changed, including by compaction.
+21. **Complete session records are append-only.** A writer may discard an incomplete final record before appending. Compaction adds a replacement record.
 22. **A restored history is valid or it isn't used.** `restore` ties off loose ends, then `history_problems` must be empty.
 23. **Session files are outside the project and private to the user** (`0o700` folders, `0o600` files).
 24. **However the app closes, it releases its worker thread.**

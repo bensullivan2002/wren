@@ -35,7 +35,8 @@ def harness(tmp_path, monkeypatch):
     monkeypatch.setattr(github.shutil, "which", lambda name: executable)
     monkeypatch.setattr(github, "temp_dirs", list)
 
-    def run(command, cwd, timeout, should_stop, *, env):
+    def run(command, cwd, timeout, should_stop, *, env, head_limit):
+        assert head_limit == github.MAX_OUTPUT_CHARS + 1
         calls.append((command, cwd, timeout, env))
         return answers.pop(0) if answers else ('{"ok":true}\n', 0, None)
 
@@ -403,3 +404,14 @@ def test_argument_runner_does_not_use_shell_and_passes_environment(tmp_path):
     )
     assert code == 0 and stopped is None
     assert output.splitlines() == ["present", "literal;not-a-shell-command"]
+
+
+def test_argument_runner_drains_large_output_and_keeps_the_requested_prefix(tmp_path):
+    output, code, stopped = shell._run(
+        [sys.executable, "-c", "print('first' + 'x' * 1_000_000 + 'last')"],
+        tmp_path,
+        10,
+        lambda: False,
+        head_limit=20,
+    )
+    assert (output, code, stopped) == ("first" + "x" * 15, 0, None)

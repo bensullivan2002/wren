@@ -89,9 +89,10 @@ def shown(ctx: ToolContext, path: Path) -> str:
     return path.relative_to(ctx.root).as_posix()
 
 
-def walk(base: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
+def walk(base: Path, ctx: ToolContext) -> Iterator[tuple[Path, list[str], list[str]]]:
     """os.walk, sorted, skipping IGNORED_DIRS. Doesn't follow symlinked folders."""
     for dirpath, dirnames, filenames in os.walk(base):
+        ctx.check_stop()
         # Editing `dirnames` in place is how you tell os.walk not to descend.
         dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
         yield Path(dirpath), dirnames, sorted(filenames)

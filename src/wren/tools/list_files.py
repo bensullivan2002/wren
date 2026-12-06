@@ -46,7 +46,7 @@ class ListFiles(Tool):
         recursive = "/" in pattern or "**" in pattern
 
         matches = []
-        for folder, subfolders, files in walk(base):
+        for folder, subfolders, files in walk(base, ctx):
             relative_folder = folder.relative_to(base)
             entries = [(d, True) for d in subfolders] + [(f, False) for f in files]
             for entry, is_folder in entries:
