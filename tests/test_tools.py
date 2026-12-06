@@ -51,9 +51,6 @@ def project(tmp_path):
 
 
 class Answers:
-    """Stands in for the person at the permission prompt: gives a fixed
-    answer, and remembers every request it was shown."""
-
     def __init__(self, decision=Decision.ALLOW):
         self.decision = decision
         self.seen = []
@@ -81,9 +78,6 @@ def ok(result):
 def err(result):
     assert result.is_error, result.content
     return result
-
-
-# --- Tool inputs: one Pydantic model gives the schema and the checking ----------
 
 
 class Demo(Tool):
@@ -161,9 +155,6 @@ def test_every_real_tool_describes_all_of_its_arguments():
             assert rules.get("description"), f"{tool.name}.{name} has no description"
 
 
-# --- The registry -------------------------------------------------------------
-
-
 class Boom(Tool):
     name = "boom"
     description = "Always crashes."
@@ -207,9 +198,6 @@ def test_duplicate_tool_names_are_refused(tmp_path):
         ToolRegistry([Boom(), Boom()], root=tmp_path)
 
 
-# --- Staying inside the working directory ---------------------------------------
-
-
 @pytest.mark.parametrize(
     "path", ["../outside.txt", "src/../../outside.txt", "/etc/hostname"]
 )
@@ -234,9 +222,6 @@ def test_a_symlink_pointing_outside_is_refused(tools, project, tmp_path_factory)
 
 def test_absolute_paths_inside_the_working_directory_are_fine(tools, project):
     ok(tools.run("read_file", {"path": str(project / "README.md")}))
-
-
-# --- read_file ----------------------------------------------------------------
 
 
 def test_read_file_numbers_lines(tools):
@@ -278,16 +263,13 @@ def test_read_file_handles_empty_files_and_long_lines(tools, project):
     )
 
 
-# --- list_files ---------------------------------------------------------------
-
-
 def test_list_files_shows_one_folder_by_default(tools):
     listing = ok(tools.run("list_files", {})).content.splitlines()
     assert listing == [
         "src/",
         "README.md",
         "logo.png",
-    ]  # .git and node_modules are skipped
+    ]
 
 
 def test_list_files_recurses_with_double_star(tools):
@@ -319,20 +301,17 @@ def test_list_files_rejects_a_file_as_the_folder(tools):
     "pattern, path, matches",
     [
         ("*.py", "main.py", True),
-        ("*.py", "src/main.py", False),  # * stays within one folder
-        ("**/*.py", "main.py", True),  # **/ can match zero folders
+        ("*.py", "src/main.py", False),
+        ("**/*.py", "main.py", True),
         ("**/*.py", "a/b/c/main.py", True),
         ("src/**/test_*.py", "src/test_x.py", True),
         ("src/**/test_*.py", "lib/test_x.py", False),
         ("file?.txt", "file1.txt", True),
-        ("a.b", "axb", False),  # a dot is a dot, not "any character"
+        ("a.b", "axb", False),
     ],
 )
 def test_glob_to_regex(pattern, path, matches):
     assert bool(glob_to_regex(pattern).fullmatch(path)) is matches
-
-
-# --- search -------------------------------------------------------------------
 
 
 def test_search_finds_matching_lines_with_locations(tools):
@@ -372,9 +351,6 @@ def test_search_caps_matches(tools, monkeypatch):
     assert "Showing the first 1 of" in result.content
 
 
-# --- Permissions ---------------------------------------------------------------
-
-
 def test_read_only_tools_never_ask(tools, user):
     ok(tools.run("list_files", {}))
     ok(tools.run("read_file", {"path": "README.md"}))
@@ -390,20 +366,20 @@ def test_a_declined_action_does_not_happen_and_the_model_is_told(tools, user, pr
 
 
 def test_with_nobody_to_ask_the_answer_is_no(project):
-    tools = ToolRegistry(default_tools(), root=project)  # no Permissions given
+    tools = ToolRegistry(default_tools(), root=project)
     outside = {"description": WHY, "command": "echo hi", "outside_sandbox": True}
-    err(tools.run("shell", outside))  # asked about everywhere, sandbox or not
+    err(tools.run("shell", outside))
     err(tools.run("write_file", {"path": "new.txt", "content": "hi"}))
     assert not (project / "new.txt").exists()
 
 
 def test_always_stops_the_asking_for_that_scope_only(tools, user, monkeypatch):
-    monkeypatch.setattr(sandbox, "available", lambda: False)  # so commands ask
+    monkeypatch.setattr(sandbox, "available", lambda: False)
     user.decision = Decision.ALWAYS
     ok(tools.run("write_file", {"path": "a.txt", "content": "1"}))
     ok(tools.run("write_file", {"path": "b.txt", "content": "2"}))
     ok(tools.run("edit_file", {"path": "a.txt", "old_string": "1", "new_string": "3"}))
-    assert len(user.seen) == 1  # asked once; edits and writes share the "edit" scope
+    assert len(user.seen) == 1
 
     ok(tools.run("shell", {"description": WHY, "command": "echo one"}))
     ok(tools.run("shell", {"description": WHY, "command": "echo two"}))
@@ -419,14 +395,14 @@ def test_always_stops_the_asking_for_that_scope_only(tools, user, monkeypatch):
 def test_always_for_a_command_does_not_cover_a_chained_command(
     tools, user, project, monkeypatch
 ):
-    monkeypatch.setattr(sandbox, "available", lambda: False)  # so commands ask
+    monkeypatch.setattr(sandbox, "available", lambda: False)
     user.decision = Decision.ALWAYS
     ok(tools.run("shell", {"description": WHY, "command": "echo hi"}))
     user.decision = Decision.DENY
     err(
         tools.run("shell", {"description": WHY, "command": "echo hi; touch sneaky.txt"})
     )
-    assert user.seen[-1].scope is None  # "always" isn't even offered for it
+    assert user.seen[-1].scope is None
     assert not (project / "sneaky.txt").exists()
 
 
@@ -437,7 +413,7 @@ def test_always_for_a_command_does_not_cover_a_chained_command(
         (
             "git commit -m 'a message; with punctuation?'",
             None,
-        ),  # we don't parse quotes: when unsure, ask
+        ),
         ("git status", "git"),
         ("echo hi; rm -rf /", None),
         ("echo hi && rm x", None),
@@ -461,11 +437,8 @@ def test_a_call_that_cannot_work_fails_before_the_user_is_asked(tools, user):
             {"path": "README.md", "old_string": "not there", "new_string": "x"},
         )
     )
-    err(tools.run("edit_file", {"path": "README.md"}))  # invalid arguments
+    err(tools.run("edit_file", {"path": "README.md"}))
     assert user.seen == []
-
-
-# --- edit_file ------------------------------------------------------------------
 
 
 def test_edit_file_replaces_the_text_and_shows_the_result(tools, user, project):
@@ -481,9 +454,7 @@ def test_edit_file_replaces_the_text_and_shows_the_result(tools, user, project):
     )
     assert (project / "src/app/util.py").read_text() == "def helper():\n    return 43\n"
     assert "replaced 1 occurrence" in result.content
-    assert (
-        "     2\t    return 43" in result.content
-    )  # the model sees the new lines, numbered
+    assert "     2\t    return 43" in result.content
     assert result.summary == "src/app/util.py +1 −1"
 
 
@@ -520,7 +491,7 @@ def test_edit_file_refuses_text_that_is_missing_or_ambiguous(tools, project):
         )
     )
     assert "occurs 2 times" in ambiguous.content and "lines 1, 3" in ambiguous.content
-    assert (project / "twice.txt").read_text() == "a = 1\nb = 2\na = 1\n"  # untouched
+    assert (project / "twice.txt").read_text() == "a = 1\nb = 2\na = 1\n"
 
 
 def test_edit_file_can_replace_every_occurrence(tools, project):
@@ -587,9 +558,6 @@ def test_edit_file_explains_what_went_wrong(tools, args, message):
     assert message in err(tools.run("edit_file", args)).content
 
 
-# --- write_file -----------------------------------------------------------------
-
-
 def test_write_file_creates_a_file_and_its_folders(tools, user, project):
     result = ok(
         tools.run(
@@ -645,9 +613,6 @@ def test_write_file_cannot_escape_through_a_symlinked_folder(
     assert not (elsewhere / "x.txt").exists()
 
 
-# --- shell ----------------------------------------------------------------------
-# These run real commands, so they stick to ones every POSIX shell has.
-
 WHY = "A sentence saying what the command is for."
 
 posix_only = pytest.mark.skipif(os.name != "posix", reason="uses POSIX shell commands")
@@ -665,9 +630,7 @@ def test_shell_reports_a_failing_command_without_calling_it_a_tool_error(tools):
     result = ok(
         tools.run("shell", {"description": WHY, "command": "echo oops >&2; exit 3"})
     )
-    assert result.content.startswith(
-        "oops\n\n[Exit code 3]"
-    )  # then, on macOS, a note about the sandbox
+    assert result.content.startswith("oops\n\n[Exit code 3]")
     assert result.summary == "exit 3 · 1 line"
 
 
@@ -679,8 +642,6 @@ def test_shell_says_when_there_is_no_output(tools):
 
 @posix_only
 def test_shell_stops_a_command_that_runs_too_long_and_keeps_its_output(tools):
-    # `sleep` runs as a child of the shell, so this also checks the whole
-    # process group is killed: otherwise the test would hang for 30 seconds.
     result = err(
         tools.run(
             "shell",
@@ -696,7 +657,7 @@ def test_shell_commands_get_no_keyboard_input(tools):
     assert (
         ok(tools.run("shell", {"description": WHY, "command": "cat"})).content
         == "(no output)"
-    )  # returns at once
+    )
 
 
 @posix_only
@@ -710,7 +671,6 @@ def test_shell_keeps_the_end_of_very_long_output(tools, monkeypatch):
 
 @posix_only
 def test_shell_gives_up_early_when_asked_to_stop(tools):
-    # A front end that can cancel (the full-screen app's Escape) sets this hook.
     tools.context.should_stop = lambda: True
     result = err(
         tools.run("shell", {"description": WHY, "command": "echo started; sleep 30"})
@@ -726,8 +686,8 @@ def test_shell_must_be_told_what_the_command_is_for(tools, user):
     assert (
         "'description'"
         in err(tools.run("shell", {"description": "x", "command": "true"})).content
-    )  # too short to mean anything
-    assert user.seen == []  # refused before the user is troubled
+    )
+    assert user.seen == []
 
     ok(
         tools.run(
@@ -735,7 +695,7 @@ def test_shell_must_be_told_what_the_command_is_for(tools, user):
             {
                 "description": "Do nothing, successfully.",
                 "command": "true",
-                "outside_sandbox": True,  # asked about, sandbox or not
+                "outside_sandbox": True,
             },
         )
     )
@@ -747,7 +707,7 @@ def test_shell_must_be_told_what_the_command_is_for(tools, user):
 
 def test_only_commands_carry_an_explanation(tools, user):
     ok(tools.run("write_file", {"path": "n.txt", "content": "x"}))
-    assert user.seen[0].explanation == ""  # a diff explains itself
+    assert user.seen[0].explanation == ""
 
 
 def test_tool_calls_are_described_in_plain_english():
@@ -778,7 +738,7 @@ def test_tool_calls_are_described_in_plain_english():
     assert said("some_new_tool", x=1) == (
         "some_new_tool(x=1)",
         "",
-    )  # no words for it: the call itself
+    )
 
 
 def test_shell_refuses_an_empty_command_and_a_silly_timeout(tools, user):
@@ -795,10 +755,6 @@ def test_shell_refuses_an_empty_command_and_a_silly_timeout(tools, user):
     assert user.seen == []
 
 
-# --- Auto mode and the sandbox -------------------------------------------------------
-# The sandbox tests run real commands under macOS's sandbox-exec, and are
-# skipped where it doesn't exist.
-
 sandbox_only = pytest.mark.skipif(
     not sandbox.available(), reason="needs macOS's sandbox-exec"
 )
@@ -809,10 +765,10 @@ sandbox_only = pytest.mark.skipif(
     [
         ("src/new.py", True),
         ("envrc.txt", True),
-        (".github/workflows/ci.yml", True),  # runs on GitHub's machines, not yours
-        (".envrc", False),  # direnv runs it when you cd into the folder
-        (".vscode/tasks.json", False),  # editors run tasks when the folder opens
-        ("sub/.claude/settings.json", False),  # another agent's hooks, in any folder
+        (".github/workflows/ci.yml", True),
+        (".envrc", False),
+        (".vscode/tasks.json", False),
+        ("sub/.claude/settings.json", False),
     ],
 )
 def test_an_edit_is_contained_unless_it_could_run_by_itself(
@@ -853,7 +809,6 @@ def test_every_command_is_asked_about_where_there_is_no_sandbox(
 
 
 def test_only_a_command_that_leaves_the_sandbox_is_asked_about(tools, monkeypatch):
-    # The decision on its own, so it's checked on every system: nothing runs.
     monkeypatch.setattr(sandbox, "available", lambda: True)
     shell = tools.get("shell")
     inside = shell.parse({"description": WHY, "command": "uv sync"})
@@ -911,8 +866,6 @@ def test_a_sandboxed_command_runs_without_asking_in_either_mode(tools, user):
 def test_a_sandboxed_command_writes_only_in_the_project(
     tools, project, tmp_path_factory, monkeypatch
 ):
-    # The project is itself in a temp folder, and commands may write to
-    # those, so leave them out: then "elsewhere" really is somewhere else.
     monkeypatch.setattr(sandbox, "temp_dirs", list)
     elsewhere = tmp_path_factory.mktemp("elsewhere")
     ok(tools.run("shell", {"description": WHY, "command": "touch inside.txt"}))
@@ -930,13 +883,11 @@ def test_a_sandboxed_command_writes_only_in_the_project(
             )
         )
         assert "Operation not permitted" in result.content and not target.exists()
-        assert shell_module.SANDBOX_NOTE in result.content  # so the model knows why
+        assert shell_module.SANDBOX_NOTE in result.content
 
 
 @sandbox_only
 def test_a_sandboxed_command_cannot_write_protected_names_in_any_folder(tools, project):
-    # A git worktree in the project is a checkout of its own: its `.git` file
-    # says where its history is, and its `.claude` and `.envrc` run things.
     worktree = project / ".worktrees" / "fix"
     worktree.mkdir(parents=True)
     (worktree / ".git").write_text("gitdir: /repo/.git/worktrees/fix\n")
@@ -954,7 +905,6 @@ def test_a_sandboxed_command_cannot_write_protected_names_in_any_folder(tools, p
         and not (project / "src/deep/.vscode").exists()
     )
 
-    # Names that only start the same way are ordinary files.
     ok(
         tools.run(
             "shell",
@@ -969,8 +919,6 @@ def test_a_sandboxed_command_cannot_write_protected_names_in_any_folder(tools, p
 
 @sandbox_only
 def test_a_project_inside_a_protected_folder_is_still_writable(tmp_path_factory):
-    # Say Wren is started in an old worktree under .claude/worktrees/: only
-    # the names below the project count, not the folders above it.
     root = tmp_path_factory.mktemp("home") / ".claude" / "worktrees" / "ci"
     root.mkdir(parents=True)
     tools = ToolRegistry(default_tools(), root=root, permissions=Permissions(Answers()))
@@ -984,8 +932,6 @@ def test_a_project_inside_a_protected_folder_is_still_writable(tmp_path_factory)
 
 @sandbox_only
 def test_a_sandboxed_command_has_no_network(tools):
-    # This connects to the computer itself, so nothing leaves it either way.
-    # Outside the sandbox that's "connection refused"; inside, it isn't allowed at all.
     code = "import socket; socket.create_connection(('127.0.0.1', 9), 1)"
     result = ok(
         tools.run(
@@ -1019,7 +965,6 @@ def test_a_sandboxed_command_cannot_read_credentials(
 def test_a_sandboxed_command_cannot_read_wrens_chatgpt_sign_in(
     tools, tmp_path_factory, monkeypatch
 ):
-    # Whatever a command prints goes to the model: the tokens must not.
     home = tmp_path_factory.mktemp("home")
     (home / ".wren" / "auth").mkdir(parents=True)
     (home / ".wren" / "auth" / "chatgpt.json").write_text('{"access_token": "tok"}')
@@ -1057,7 +1002,7 @@ def test_outside_the_sandbox_is_asked_about_even_in_auto_mode(
 
 @sandbox_only
 def test_a_command_that_ran_in_the_sandbox_is_still_asked_about_outside_it(tools, user):
-    ok(tools.run("shell", {"description": WHY, "command": "true"}))  # no question
+    ok(tools.run("shell", {"description": WHY, "command": "true"}))
     user.decision = Decision.DENY
     err(
         tools.run(

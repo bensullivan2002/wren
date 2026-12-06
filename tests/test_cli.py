@@ -18,11 +18,6 @@ from wren.tools import sandbox
 SRC = Path(__file__).resolve().parents[1] / "src"
 EMPTY_HOME = Path(tempfile.mkdtemp(prefix="wren-test-home-"))
 
-# Wren runs without your settings and without any provider's variables (its
-# API key, and anything else its SDK reads), so a test gives the same result
-# whatever is set in the shell you run pytest from. The prefixes come from
-# API_KEYS ("ANTHROPIC_API_KEY" gives "ANTHROPIC_"), so a provider added
-# later is covered without anyone remembering to add it here.
 LEFT_OUT = (
     "WREN_",
     *sorted({variable.split("_")[0] + "_" for variable, _ in API_KEYS.values()}),
@@ -31,8 +26,6 @@ LEFT_OUT = (
 
 def wren(*args, stdin="", cwd=None, env_extra=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith(LEFT_OUT)}
-    # A home directory with nothing in it, so the tests never pick up the
-    # developer's own ~/.wren/WREN.md.
     env.update(
         {
             "PYTHONPATH": str(SRC),
@@ -49,7 +42,7 @@ def wren(*args, stdin="", cwd=None, env_extra=None):
         env=env,
         cwd=cwd,
         timeout=30,
-        check=False,  # the tests check the exit code themselves
+        check=False,
     )
 
 
@@ -58,16 +51,14 @@ def test_chat_with_the_fake_model():
     assert result.returncode == 0
     assert "You said: hello wren" in result.stdout
     assert "[1] user" in result.stdout and "[2] assistant" in result.stdout
-    assert not set("▀▄█") & set(result.stdout)  # the TUI logo must not leak into pipes
+    assert not set("▀▄█") & set(result.stdout)
 
 
 def test_the_fake_model_drives_a_real_tool_call(tmp_path):
     (tmp_path / "hello.txt").write_text("first line\nsecond line\n")
     result = wren("--provider", "fake", stdin="read hello.txt\n", cwd=tmp_path)
 
-    assert (
-        "▸ Read hello.txt  → 2 lines" in result.stdout
-    )  # said in words, not as a function call
+    assert "▸ Read hello.txt  → 2 lines" in result.stdout
     assert "The first line is:      1\tfirst line" in result.stdout
     assert "2 model calls" in result.stdout
 
@@ -94,8 +85,6 @@ def test_an_edit_is_shown_as_a_diff_and_happens_once_approved(tmp_path):
     assert (tmp_path / "hello.txt").read_text() == "1st line\nsecond line\n"
 
 
-# In the sandbox a command isn't asked about (D117), and the fake model can't
-# ask to leave it, so the question is only seen where there's no sandbox.
 @pytest.mark.skipif(sandbox.available(), reason="sandboxed commands don't ask")
 def test_a_declined_command_does_not_run(tmp_path):
     result = wren("--provider", "fake", stdin="run touch made.txt\nn\n", cwd=tmp_path)
@@ -117,7 +106,7 @@ def test_a_sandboxed_command_runs_without_a_question(tmp_path):
 def test_always_is_remembered_for_the_session_and_listed(tmp_path):
     stdin = "write a.txt one\na\nwrite b.txt two\n/permissions\n"
     result = wren("--provider", "fake", stdin=stdin, cwd=tmp_path)
-    assert result.stdout.count("Allow?") == 1  # the second write didn't ask
+    assert result.stdout.count("Allow?") == 1
     assert (tmp_path / "a.txt").read_text() == "one\n" and (
         tmp_path / "b.txt"
     ).read_text() == "two\n"
@@ -219,7 +208,6 @@ def test_a_conversation_is_saved_and_resume_brings_it_back(tmp_path):
         and "You said: remember the number 42" in resumed.stdout
     )
     kinds = [json.loads(line)["type"] for line in saved.read_text().splitlines()]
-    # Two turns, all in the one file. Each model call's cost is logged just before its reply.
     assert kinds == [
         "meta",
         "message",
@@ -259,7 +247,7 @@ def test_effort_can_be_listed_and_set_in_plain_mode_and_from_the_command_line():
         stdin="/effort\n/effort high\n/model demo-fast\n/effort\n",
     )
     out = result.stdout
-    assert "demo (low effort)" in out  # the banner
+    assert "demo (low effort)" in out
     assert "low  (in use)" in out and "Switch with /effort LEVEL" in out
     assert "default (which is medium for this model)" in out
     assert "Effort is now high." in out
@@ -289,7 +277,7 @@ def test_tools_command_lists_and_shows_tools():
 
 
 def test_missing_api_key_gives_a_helpful_message():
-    result = wren()  # defaults to the anthropic provider, with no key set
+    result = wren()
     assert result.returncode == 1
     assert "ANTHROPIC_API_KEY is not set" in result.stderr
     assert "--provider fake" in result.stderr
@@ -326,7 +314,6 @@ def test_auto_config_precedence_and_validation(tmp_path):
     with pytest.raises(ValueError, match="WREN_AUTO"):
         Config.load(env={"WREN_AUTO": "typo"})
 
-    # A saved file cannot silently remove questions in a newly cloned project.
     settings = tmp_path / "settings.json"
     settings.write_text('{"auto": true}')
     assert Config.load(env={}, user=UserDefaults(settings)).auto is False
@@ -363,7 +350,6 @@ def test_startup_auto_allows_ordinary_edits_but_still_asks_for_protected_files(
     assert not (tmp_path / ".envrc").exists()
     assert not (tmp_path / "after.txt").exists()
 
-    # Neither the startup choice nor /auto becomes a saved default.
     again = wren("--provider", "fake", stdin="write next.txt no\nn\n", cwd=tmp_path)
     assert "Auto mode is on:" not in again.stdout
     assert "Allow?" in again.stdout and not (tmp_path / "next.txt").exists()
@@ -423,24 +409,20 @@ def test_config_precedence_flag_then_env_then_default():
     assert Config.load(model="from-flag", env=env).model == "from-flag"
     assert Config.load(env=env).model == "from-env"
     assert Config.load(env=env).max_steps == 7
-    # No step limit unless one is asked for; 0 is a real value ("no limit") from a flag.
     assert Config.load(env={}).max_steps == 0
     assert Config.load(max_steps=0, env=env).max_steps == 0
     assert Config.load(env={}).model == DEFAULT_MODEL
-    # The default model follows the provider: a Claude name means nothing to OpenAI.
     assert Config.load(provider="openai", env={}).model == "gpt-6.1-sol"
     assert (
         Config.load(env={"WREN_PROVIDER": "openai", "WREN_MODEL": "gpt-6-astra"}).model
         == "gpt-6-astra"
     )
-    # 0 is a real value for the budget ("never compact"), from a flag or the environment.
     assert (
         Config.load(context_budget=0, env={"WREN_CONTEXT_BUDGET": "5"}).context_budget
         == 0
     )
     assert Config.load(env={"WREN_CONTEXT_BUDGET": "0"}).context_budget == 0
     assert Config.load(env={"WREN_CONTEXT_BUDGET": "90000"}).context_budget == 90_000
-    # Unset: no cap, so the budget comes from the model's window (Agent.context_budget).
     assert Config.load(env={}).context_budget is None
     assert Config.load(env={"WREN_EFFORT": "low"}).effort == "low"
     assert Config.load(effort="high", env={"WREN_EFFORT": "low"}).effort == "high"
@@ -455,9 +437,7 @@ def test_wrens_own_defaults_are_opus_and_sol_at_xhigh():
     )
     openai = Config.load(provider="openai", env={})
     assert (openai.model, openai.effort) == ("gpt-6.1-sol", "xhigh")
-    assert (
-        Config.load(provider="fake", env={}).effort is None
-    )  # the pretend model has no such default
+    assert Config.load(provider="fake", env={}).effort is None
 
 
 def test_a_saved_default_beats_wrens_and_flags_and_env_beat_it(tmp_path):
@@ -466,9 +446,7 @@ def test_a_saved_default_beats_wrens_and_flags_and_env_beat_it(tmp_path):
 
     saved = Config.load(env={}, user=user)
     assert (saved.model, saved.effort) == ("claude-sonnet-5-5", "low")
-    # Another provider has its own entry, and is untouched.
     assert Config.load(provider="openai", env={}, user=user).model == "gpt-6.1-sol"
-    # Flag, then environment, then the saved default.
     assert (
         Config.load(model="m-flag", env={"WREN_MODEL": "m-env"}, user=user).model
         == "m-flag"
@@ -482,11 +460,8 @@ def test_a_saved_default_beats_wrens_and_flags_and_env_beat_it(tmp_path):
 
 
 def test_a_saved_effort_goes_with_its_model_and_is_not_lent_to_another():
-    # Starting on another model gives that model its own effort, because the
-    # saved level may not exist there. Naming the default model changes nothing.
     assert Config.load(model="claude-sonnet-5-5", env={}).effort is None
     assert Config.load(model="claude-opus-5-5", env={}).effort == "xhigh"
-    # An explicit effort still applies to whatever model was asked for.
     assert Config.load(model="claude-sonnet-5-5", effort="low", env={}).effort == "low"
 
 

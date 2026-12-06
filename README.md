@@ -308,11 +308,12 @@ The tests use a fake model, so they need no API key and no network. The app's te
 **CI** runs on every pull request and every push to `main`:
 
 - the pre-commit checks: [ruff](https://docs.astral.sh/ruff/) lint and format, plus whitespace and file checks;
+- no new comments: the code carries none beyond each module's docstring, and `comment-baseline.json` lists the few allowed (D149). After deleting one, prune it with `python3 .claude/skills/delete-comment/scripts/comments.py baseline --baseline comment-baseline.json --update`. In Claude Code, `/delete-comment` reruns the audit;
 - a separate **Type check** job running basedpyright with the same configuration and locked version as the hook;
 - `pip-audit` on the locked dependencies;
 - the tests on Linux and macOS, with Python 3.10 and 3.14. The sandbox's tests only run on macOS.
 
-Dependabot proposes dependency updates weekly. The choices behind all of this are D108 to D115 and D135 in [Decisions](docs/DECISIONS.md).
+Dependabot proposes dependency updates weekly. The choices behind all of this are D108 to D115, D135 and D149 in [Decisions](docs/DECISIONS.md).
 
 ```
 src/wren/
@@ -364,4 +365,6 @@ docs/               architecture, decisions, build journal
   workflows/ci.yml  lint, audit and tests, on every pull request
   dependabot.yml    weekly dependency updates
 .pre-commit-config.yaml   the checks run on each commit, and by CI
+comment-baseline.json     the comments still allowed (D149); it only shrinks
+.claude/skills/delete-comment/   the /delete-comment skill: the comment audit and its scanner
 ```

@@ -52,23 +52,13 @@ from pathlib import Path
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
-# Names that make something run later by itself, outside the sandbox: git
-# runs hooks and config-named programs; direnv runs .envrc when you cd in;
-# editors run tasks when a folder opens; other coding agents run hooks from
-# their settings. Sandboxed commands can't write them in any folder of the
-# project, and in auto mode, edits to them still ask.
 PROTECTED = (".git", ".envrc", ".vscode", ".idea", ".claude", ".codex")
 
-# PROTECTED as a regular expression for what follows the project's path:
-# any folders (`/(.*/)?`), then one of the names as a whole folder or file
-# name (`(/|$)` stops `.git` matching `.github` or `.gitignore`).
 _PROTECTED_BELOW = (
+    # D157: `(/|$)` stops `.git` matching `.github` or `.gitignore`.
     "/(.*/)?(" + "|".join(re.escape(name) for name in PROTECTED) + ")(/|$)"
 )
 
-# Folders and files in your home directory that hold keys and tokens. With
-# no network a command couldn't send them anywhere, but whatever it prints
-# goes to the model, and into the session file.
 CREDENTIALS = (
     ".ssh",
     ".aws",
@@ -80,37 +70,29 @@ CREDENTIALS = (
     ".pypirc",
     ".npmrc",
     "Library/Keychains",
-    ".wren/auth",  # Wren's own ChatGPT sign-in (auth/store.py)
+    ".wren/auth",
 )
 
 
 def available() -> bool:
-    """Whether commands can be sandboxed on this machine."""
     return sys.platform == "darwin" and os.path.exists(SANDBOX_EXEC)
 
 
 def command(line: str, root: Path) -> list[str]:
-    """The arguments that run the shell command `line` in the sandbox,
-    for `subprocess.Popen` (without `shell=True`)."""
     params = _params(root)
     flags = [f"-D{name}={value}" for name, value in params.items()]
     return [SANDBOX_EXEC, "-p", _profile(params), *flags, "/bin/sh", "-c", line]
 
 
 def temp_dirs() -> list[str]:
-    """The temporary folders commands may write to. Compilers, test runners
-    and package tools all expect to."""
     return [tempfile.gettempdir(), "/tmp"]  # noqa: S108 - tools write there, so commands may
 
 
 def _params(root: Path) -> dict[str, str]:
-    # Seatbelt matches real paths, after symlinks: on macOS /tmp is really
-    # /private/tmp, and a profile that said /tmp would match nothing.
+    # D157: Seatbelt matches real paths: /tmp is really /private/tmp.
     real = os.path.realpath
     home = Path.home()
     params = {"ROOT": real(root)}
-    # The same path for a regular expression, where its dots and brackets
-    # must mean themselves (see the "Writing" rules in _profile).
     params["ROOT_ESCAPED"] = re.escape(real(root))
     params.update({f"TEMP_{i}": real(path) for i, path in enumerate(temp_dirs())})
     params.update(

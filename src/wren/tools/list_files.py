@@ -40,9 +40,6 @@ class ListFiles(Tool):
             )
 
         regex = glob_to_regex(pattern)
-        # A pattern without a '/' (like '*.py') only looks in the one folder,
-        # just as it would in your shell. Walking the whole tree for it would
-        # be slow, and surprising.
         recursive = "/" in pattern or "**" in pattern
 
         matches = []

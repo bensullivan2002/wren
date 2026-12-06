@@ -6,22 +6,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "anthropic>=2.13.0",
-    # The OpenAI provider. Imported only when that provider is chosen.
     "openai>=3.58.0",
-    # Tool inputs are Pydantic models. The anthropic SDK already depends on
-    # Pydantic, but we import it ourselves, so we say so.
     "pydantic>=2.14.4",
-    # Signing in with ChatGPT (auth/chatgpt.py): checks the ID token's
-    # signature against OpenAI's published keys. `[crypto]` brings in the
-    # `cryptography` package, which does the RSA maths.
     "pyjwt[crypto]>=2.15.1",
-    # The full-screen terminal interface (tui.py). Brings in Rich, which
-    # renders the markdown and coloured text.
     "textual>=8",
-    # MCP servers (mcp_servers.py): the official SDK, imported only when
-    # ~/.wren/mcp.json lists servers. It's async, built on anyio, which we
-    # use ourselves to run it on its own thread; jsonschema (also one of its
-    # dependencies) checks a call's arguments against the server's schema.
     "mcp>=2.3",
     "anyio>=4.16.0",
     "jsonschema>=4",
@@ -31,14 +19,10 @@ dependencies = [
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    # Runs the lint and format checks in .pre-commit-config.yaml (which pins
-    # their versions), on commit and in CI.
     "pre-commit>=4",
-    # Static type checks; uv.lock pins the version used by CI and the hook.
     "basedpyright>=1.40.2",
 ]
 
-# `pip install -e .` puts a `wren` command on your PATH that calls wren.cli:main
 [project.scripts]
 wren = "wren.cli:main"
 
@@ -51,11 +35,9 @@ packages = ["src/wren"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-asyncio_mode = "auto"  # lets a test be `async def`: needed to drive the Textual app
+asyncio_mode = "auto"
 pythonpath = ["src"]
 
-# Check production code at the oldest supported Python version, on every
-# platform. No baseline: existing findings are fixed, not hidden (D135).
 [tool.basedpyright]
 include = ["src"]
 typeCheckingMode = "standard"
@@ -64,20 +46,13 @@ pythonPlatform = "All"
 venvPath = "."
 venv = ".venv"
 
-# Ruff lints and formats. Its version is pinned in .pre-commit-config.yaml;
-# run it with `pre-commit run --all-files`. The Python version it targets
-# comes from requires-python above.
 [tool.ruff]
-# The docs' code snippets are laid out by hand for reading, and record each
-# step as it was: leave them alone.
-extend-exclude = ["*.md"]
+extend-exclude = ["*.md", ".claude/skills"]
+force-exclude = true
 
 [tool.ruff.lint]
-# Ruff's default rules, plus bugbear (likely bugs) and bandit (security).
 extend-select = ["B", "S"]
 
 [tool.ruff.lint.per-file-ignores]
-# Bandit's rules are for the code Wren runs. Tests and the logo generator
-# assert, run commands and use fixed paths on purpose.
 "tests/**" = ["S"]
 "docs/**" = ["S"]

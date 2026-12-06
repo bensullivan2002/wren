@@ -88,9 +88,6 @@ def test_from_api_message_reads_text_and_tool_use():
     )
 
 
-# --- A stand-in for the SDK client -----------------------------------------
-
-
 class FakeStream:
     def __init__(self, chunks, final):
         self.text_stream = iter(chunks)
@@ -109,7 +106,7 @@ class FakeStream:
 class FakeClient:
     def __init__(self, chunks, final):
         self.requests = []
-        self.messages = self  # so `client.messages.stream(...)` works
+        self.messages = self
         self._stream = FakeStream(chunks, final)
 
     def stream(self, **request):
@@ -183,9 +180,6 @@ def test_tools_are_sent_in_anthropic_format_and_tool_requests_come_back():
     assert done.message.tool_uses == [ToolUseBlock("t1", "read_file", {"path": "a.py"})]
 
 
-# --- Reasoning blocks and caching ---------------------------------------------------------
-
-
 def test_thinking_blocks_come_back_sealed_and_go_out_exactly_as_they_came():
     thinking = {"type": "thinking", "thinking": "", "signature": "sig-1"}
     redacted = {"type": "redacted_thinking", "data": "opaque"}
@@ -203,7 +197,7 @@ def test_thinking_blocks_come_back_sealed_and_go_out_exactly_as_they_came():
         thinking,
         {"type": "text", "text": "Hi"},
         redacted,
-    ]  # same data, same order
+    ]
 
 
 def test_another_providers_reasoning_is_not_sent_to_claude():
@@ -231,9 +225,7 @@ def test_effort_is_sent_only_when_one_is_set():
     client = FakeClient([], api_message([{"type": "text", "text": "Hi"}]))
     provider = AnthropicProvider("m", client=client)
     list(provider.stream(system="", messages=[Message.user("hi")], max_tokens=5))
-    assert (
-        "output_config" not in client.requests[0]
-    )  # unset: the model's own default applies
+    assert "output_config" not in client.requests[0]
 
     provider.effort = "xhigh"
     list(provider.stream(system="", messages=[Message.user("hi")], max_tokens=5))
@@ -318,18 +310,14 @@ def test_the_reply_records_the_effort_that_was_sent_and_the_thinking_the_api_rep
 
 
 def test_the_reply_carries_the_model_the_api_says_answered_and_the_request_names_the_current_one():
-    client = FakeClient(
-        [], api_message([{"type": "text", "text": "Hi"}])
-    )  # the response says claude-sonnet-5-5
+    client = FakeClient([], api_message([{"type": "text", "text": "Hi"}]))
     provider = AnthropicProvider("claude-haiku-5-5", client=client)
     done = list(
         provider.stream(system="", messages=[Message.user("hi")], max_tokens=5)
     )[-1]
-    assert client.requests[0]["model"] == "claude-haiku-5-5"  # what we asked for
-    assert (
-        done.model == "claude-sonnet-5-5"
-    )  # what the response reported: taken from it, not assumed
+    assert client.requests[0]["model"] == "claude-haiku-5-5"
+    assert done.model == "claude-sonnet-5-5"
 
-    provider.model = "claude-opus-5-5"  # what /model does
+    provider.model = "claude-opus-5-5"
     list(provider.stream(system="", messages=[Message.user("hi")], max_tokens=5))
     assert client.requests[1]["model"] == "claude-opus-5-5"

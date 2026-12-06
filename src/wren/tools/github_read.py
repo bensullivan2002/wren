@@ -137,8 +137,6 @@ class GitHubRead(Tool):
             if diff:
                 command += ["--header", "Accept: application/vnd.github.diff"]
             if sha:
-                # Fixed expression, not a model-supplied jq program. Only the
-                # PR's head commit can select the two checks endpoints below.
                 command += ["--jq", ".head.sha"]
             output, code, stopped = _run(
                 command,
@@ -184,7 +182,7 @@ class GitHubRead(Tool):
                     "Inline review comments:\n"
                     + read(f"{base}/pulls/{args.number}/comments{page}")
                 )
-        else:  # pr_checks: freeze the head SHA so both requests describe one commit
+        else:
             sha = read(f"{base}/pulls/{args.number}", sha=True)
             if not re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", sha):
                 raise ToolError(

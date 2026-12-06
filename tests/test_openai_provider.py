@@ -113,8 +113,6 @@ class FakeStream:
 
 
 class FakeClient:
-    """Plays back one response per request, and records the requests."""
-
     def __init__(self, *finals, chunks=()):
         self.requests = []
         self._finals = list(finals)
@@ -131,13 +129,8 @@ class FakeClient:
         self.models = SimpleNamespace(list=lambda: [SimpleNamespace(id=i) for i in ids])
 
     def _stream(self, **request):
-        self.requests.append(
-            json.loads(json.dumps(request))
-        )  # a copy, and proof it's all plain JSON
+        self.requests.append(json.loads(json.dumps(request)))
         return FakeStream(self._chunks, self._finals.pop(0))
-
-
-# --- Wren -> OpenAI ------------------------------------------------------------------
 
 
 def test_messages_are_flattened_into_items_in_order():
@@ -163,7 +156,7 @@ def test_messages_are_flattened_into_items_in_order():
     ]
     assert to_input_items(history) == [
         {"role": "user", "content": "shout hi"},
-        REASONING,  # exactly as it came, and before the items it led to
+        REASONING,
         {"role": "assistant", "content": "On it."},
         {
             "type": "function_call",
@@ -202,9 +195,6 @@ def test_tools_are_declared_as_functions_and_explicitly_not_strict():
     ]
 
 
-# --- OpenAI -> Wren ------------------------------------------------------------------
-
-
 def test_a_responses_items_become_one_assistant_message_in_order():
     message = from_response(response([REASONING, text_item("On it."), CALL]))
     assert [type(b).__name__ for b in message.content] == [
@@ -217,9 +207,7 @@ def test_a_responses_items_become_one_assistant_message_in_order():
         and message.content[0].data["encrypted_content"] == "sealed-bytes"
     )
     assert message.text == "On it."
-    assert message.tool_uses == [
-        ToolUseBlock("call_1", "shout", {"text": "hi"})
-    ]  # arguments parsed from the string
+    assert message.tool_uses == [ToolUseBlock("call_1", "shout", {"text": "hi"})]
 
 
 def test_reasoning_survives_a_round_trip_unchanged():
@@ -236,9 +224,6 @@ def test_arguments_that_are_not_a_json_object_become_something_validation_will_r
         )
     empty = {**CALL, "arguments": ""}
     assert from_response(response([empty])).tool_uses[0].input == {}
-
-
-# --- A whole call ----------------------------------------------------------------------
 
 
 def stream(provider, **kwargs):
@@ -271,11 +256,7 @@ def test_stream_yields_deltas_then_completed_and_builds_a_stateless_request():
         and done.message.text == "Hello"
         and done.stop_reason == "end_turn"
     )
-    assert (
-        done.model == "gpt-6-astra"
-    )  # what the response reported, not what we asked for
-    # OpenAI's input count includes cached tokens; Wren's is the uncached part.
-    # The details are a breakdown of that total, so the three parts add back up to it.
+    assert done.model == "gpt-6-astra"
     assert (
         done.usage.input_tokens,
         done.usage.cache_read_tokens,
@@ -326,7 +307,7 @@ def test_missing_response_effort_is_unknown_even_when_effort_was_sent(reasoning)
 
 def test_missing_reasoning_field_is_also_unknown():
     final = response([text_item("hi")])
-    del final.reasoning  # a client without this optional response field
+    del final.reasoning
     done = stream(OpenAIProvider("m", client=FakeClient(final), effort="xhigh"))[-1]
     assert done.effort_reported is None
 
@@ -383,9 +364,7 @@ def test_models_are_filtered_to_ones_that_can_chat_and_effort_offers_every_level
 def test_documented_default_effort_is_given_where_known_and_never_guessed():
     assert OpenAIProvider("gpt-5.6-terra", client=object()).default_effort() == "medium"
     assert OpenAIProvider("gpt-6.1-sol", client=object()).default_effort() == "medium"
-    assert (
-        OpenAIProvider("gpt-6-astra", client=object()).default_effort() is None
-    )  # the guide doesn't say
+    assert OpenAIProvider("gpt-6-astra", client=object()).default_effort() is None
     assert "documentation" in OpenAIProvider.default_effort_source
 
 
@@ -397,13 +376,8 @@ def test_the_context_window_comes_from_the_documented_table_and_is_never_guessed
         OpenAIProvider("gpt-some-future-model", client=object()).context_window()
         is None
     )
-    assert set(DOCUMENTED_PRICES) <= set(
-        DOCUMENTED_CONTEXT_WINDOWS
-    )  # every priced model has a window
+    assert set(DOCUMENTED_PRICES) <= set(DOCUMENTED_CONTEXT_WINDOWS)
     assert "checked" in OpenAIProvider.context_window_source
-
-
-# --- Through the agent: nothing else in Wren needed to change ------------------------------
 
 
 class Shout(Tool):
@@ -433,8 +407,8 @@ def test_a_tool_loop_runs_end_to_end_and_reasoning_goes_back_with_the_result():
     assert history_problems(agent.messages) == []
     second = client.requests[1]["input"]
     assert [item.get("type", "message") for item in second] == [
-        "message",  # the user
-        "reasoning",  # handed back, sealed
+        "message",
+        "reasoning",
         "function_call",
         "function_call_output",
     ]

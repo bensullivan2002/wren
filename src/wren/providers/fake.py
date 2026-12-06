@@ -62,13 +62,13 @@ class FakeProvider:
         self.replies = list(replies) if replies is not None else None
         self.model = "demo" if replies is None else "scripted"
         self.effort = effort
-        self.delay = delay  # seconds between words, to make streaming visible
-        self.window: int | None = 200_000  # a made-up context window; tests change it
-        self.calls: list[dict] = []  # what we were sent, for test assertions
+        self.delay = delay
+        self.window: int | None = 200_000
+        self.calls: list[dict] = []
         self._next_id = 0
 
     def models(self) -> list[str]:
-        return ["demo", "demo-large", "demo-fast"]  # all equally pretend
+        return ["demo", "demo-large", "demo-fast"]
 
     default_effort_source = "the fake provider's own rule"
 
@@ -76,13 +76,9 @@ class FakeProvider:
         return None if self.model == "demo-fast" else "medium"
 
     def efforts(self) -> list[str]:
-        # "demo-fast" plays the part of a model with no separate effort
-        # setting, so both kinds of provider can be tried offline.
         return [] if self.model == "demo-fast" else ["low", "medium", "high"]
 
     def prices(self) -> Prices | None:
-        # Made-up prices, so the footer's cost can be seen (and tested)
-        # offline. "demo-large" plays a model whose prices aren't known.
         if self.model == "demo-large":
             return None
         return Prices(
@@ -95,8 +91,6 @@ class FakeProvider:
     context_window_source = "made up: it's the fake provider"
 
     def context_window(self) -> int | None:
-        # "demo-large" also plays a model whose window isn't known, so that
-        # Wren not compacting by itself can be seen offline too.
         return None if self.model == "demo-large" else self.window
 
     def stream(
@@ -129,23 +123,16 @@ class FakeProvider:
 
         for block in reply.content:
             if isinstance(block, TextBlock):
-                for word in re.findall(
-                    r"\S+\s*", block.text
-                ):  # each word keeps its trailing space
+                for word in re.findall(r"\S+\s*", block.text):
                     yield TextDelta(word)
                     if self.delay:
                         time.sleep(self.delay)
 
-        # Rough rule of thumb: one token is about four characters of English.
         sent = (
             len(system)
             + sum(_chars(m) for m in messages)
             + sum(len(json.dumps(t.input_schema)) for t in tools)
         )
-        # Pretend to think harder at higher effort, so the effect of the
-        # setting can be seen (and tested) without a real model.
-        # (Scripted tests that haven't set an effort get none, so their
-        # token counts stay easy to predict.)
         level = self.effort or (self.default_effort() if self.replies is None else None)
         thinking = {"low": 10, "medium": 50, "high": 200}.get(level or "", 0)
         yield Completed(
@@ -162,7 +149,7 @@ class FakeProvider:
 
     def _demo_reply(self, messages: list[Message]) -> Message:
         last = messages[-1]
-        if last.text == COMPACT_PROMPT:  # Wren is compacting: play along
+        if last.text == COMPACT_PROMPT:
             asked = [m.text for m in messages[:-1] if m.role == "user" and m.text]
             return Message.assistant(
                 "## What the user wants\n(fake model) A pretend summary. "

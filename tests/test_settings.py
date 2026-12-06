@@ -20,18 +20,14 @@ def test_nothing_is_saved_until_something_is(tmp_path):
 
 
 def test_a_default_is_kept_per_provider_and_survives_a_new_object(tmp_path):
-    path = tmp_path / "sub" / "settings.json"  # the folder doesn't exist yet
+    path = tmp_path / "sub" / "settings.json"
     UserDefaults(path).save("anthropic", "claude-opus-5-5", "xhigh")
-    UserDefaults(path).save(
-        "openai", "gpt-6.1-sol", None
-    )  # None: the model's own effort
+    UserDefaults(path).save("openai", "gpt-6.1-sol", None)
 
     again = UserDefaults(path)
     assert again.get("anthropic") == ("claude-opus-5-5", "xhigh")
     assert again.get("openai") == ("gpt-6.1-sol", None)
-    assert not path.with_name(
-        "settings.json.tmp"
-    ).exists()  # the side file was renamed into place
+    assert not path.with_name("settings.json.tmp").exists()
 
 
 def test_saving_one_provider_leaves_everything_else_in_the_file_alone(tmp_path):
@@ -76,7 +72,7 @@ def test_remember_model_saves_the_model_with_the_effort_it_now_has(tmp_path):
     user = UserDefaults(tmp_path / "settings.json")
     agent = an_agent(tmp_path)
     agent.set_effort("high")
-    agent.set_model("demo-large")  # a new model: effort goes back to its own default
+    agent.set_model("demo-large")
     assert "Saved demo-large" in remember_model(agent, user)
     assert user.get("fake") == ("demo-large", None)
 
@@ -88,10 +84,10 @@ def test_remember_effort_saves_only_for_the_default_model(tmp_path):
     assert "Saved low as your default effort with demo" in remember_effort(agent, user)
     assert user.get("fake") == ("demo", "low")
 
-    agent.set_model("demo-large")  # not the default model
+    agent.set_model("demo-large")
     agent.set_effort("high")
     assert "this session only" in remember_effort(agent, user)
-    assert user.get("fake") == ("demo", "low")  # unchanged
+    assert user.get("fake") == ("demo", "low")
 
 
 def test_nothing_is_saved_without_a_settings_file(tmp_path):
@@ -102,7 +98,7 @@ def test_nothing_is_saved_without_a_settings_file(tmp_path):
 def test_a_save_that_fails_says_so_instead_of_raising(tmp_path):
     blocked = tmp_path / "file"
     blocked.write_text("in the way")
-    user = UserDefaults(blocked / "settings.json")  # its folder is a file
+    user = UserDefaults(blocked / "settings.json")
     assert "Couldn't save" in remember_model(an_agent(tmp_path), user)
 
 

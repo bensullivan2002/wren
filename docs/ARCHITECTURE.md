@@ -366,6 +366,10 @@ These are *invariants*: things the code guarantees, so the rest of the code can 
 
 `pyproject.toml` configures basedpyright in standard mode for `src/`, Python 3.10 and all platforms (D135). There is no baseline or project-wide rule suppression. The dev extra and `uv.lock` supply one version for the local pre-commit hook and CI's `Type check` job. The hook takes no filenames: changing one module can break a caller elsewhere. Tests remain runtime-checked by pytest, not type-checked.
 
+## Where the reasoning lives
+
+The code has no comments. Each module's docstring says why it exists; the reasons for everything else are in `docs/DECISIONS.md` (D150 to D162 hold what the comments used to say, by area). Where losing a reason could invite a regression, a one-line `# Dnnn: ...` pointer stays at the spot. `comment-baseline.json` lists the comments still allowed. `pre-commit` and CI's lint job fail on any other, and CI also fails if the baseline grows compared with `main` (D149). The scanner and the audit are the `/delete-comment` skill, in `.claude/skills/delete-comment/`.
+
 ## Where the next steps plug in
 
 | Coming in | Plugs in at |

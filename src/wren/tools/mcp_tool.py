@@ -57,9 +57,8 @@ from wren.tools.base import Tool, ToolContext, ToolError, ToolInput, ToolResult
 from wren.tools.permissions import PermissionRequest
 
 PREFIX = "mcp__"
-REASON = "wren_reason"  # the argument Wren adds to every MCP tool, and removes again
+REASON = "wren_reason"
 
-# The providers accept tool names of up to 64 of these characters.
 _NAME_OK = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _NOT_NAME = re.compile(r"[^A-Za-z0-9_-]")
 
@@ -73,8 +72,6 @@ _REASON_SCHEMA = {
 
 
 class Caller(Protocol):
-    """What an McpTool needs from the running servers (McpServers, or a test's fake)."""
-
     def call(
         self,
         server: str,
@@ -86,15 +83,11 @@ class Caller(Protocol):
 
 
 class McpCall(ToolInput):
-    """A checked MCP call: the model's reason, and the arguments for the server."""
-
     reason: str
     arguments: dict[str, Any]
 
 
 def wren_name(server: str, tool: str) -> str:
-    """The name the model knows a server's tool by. Characters the providers
-    won't take (MCP allows dots, for example) become underscores."""
     return f"{PREFIX}{server}__{_NOT_NAME.sub('_', tool)}"
 
 
@@ -105,15 +98,13 @@ class McpTool(Tool):
         self.server = server
         self.info = info
         self.caller = caller
-        self.tool_name = info.name  # what the server calls it
+        self.tool_name = info.name
         self.name = wren_name(server, info.name)  # pyright: ignore[reportAttributeAccessIssue] - per instance, unlike Wren's own tools
         self.description = (info.description or info.title or info.name).strip()  # pyright: ignore[reportAttributeAccessIssue]
         self._schema = info.input_schema if isinstance(info.input_schema, dict) else {}
         self._validator = _validator_for(self._schema)
 
     def spec(self) -> ToolSpec:
-        """The server's schema, plus `wren_reason`. The server's own words are
-        passed on unchanged: they're the best guide the model has."""
         schema = copy.deepcopy(self._schema) or {"type": "object"}
         properties = schema.setdefault("properties", {})
         if isinstance(properties, dict) and REASON not in properties:
@@ -171,9 +162,6 @@ class McpTool(Tool):
 def tools_for(
     server: str, infos: list[McpToolInfo], caller: Caller, taken: set[str]
 ) -> tuple[list[McpTool], list[str]]:
-    """Wrap a server's tools, skipping any whose name the providers would
-    refuse or that clashes with one already taken. Returns the tools, and
-    a line for each one skipped."""
     tools: list[McpTool] = []
     skipped: list[str] = []
     for info in infos:
@@ -192,26 +180,14 @@ def tools_for(
     return tools, skipped
 
 
-# --- From an MCP result to text for the model ------------------------------
-
-
 def render(result: CallToolResult) -> str:
-    """A tool result as the text the model will read.
-
-    MCP results are a list of content blocks: text, images, audio, links to
-    resources, or resources themselves. Wren's messages carry text only
-    (journal 08), so anything else is described rather than dropped
-    silently, and the model knows something was there.
-    """
     parts: list[str] = []
     for block in result.content:
         if isinstance(block, TextContent):
             parts.append(block.text)
         elif isinstance(block, (ImageContent, AudioContent)):
             kind = "image" if isinstance(block, ImageContent) else "audio"
-            size = (
-                len(block.data) * 3 // 4 // 1024
-            )  # base64 is 4 characters per 3 bytes
+            size = len(block.data) * 3 // 4 // 1024
             parts.append(
                 f"[{kind}, {block.mime_type}, about {size} KB, not shown: Wren passes on text only]"
             )
@@ -226,8 +202,6 @@ def render(result: CallToolResult) -> str:
                     f"[resource {resource.uri}, binary, not shown: Wren passes on text only]"
                 )
     if not parts and result.structured_content is not None:
-        # The spec says a tool returning structured content SHOULD repeat it
-        # as text; for one that doesn't, the JSON is the text.
         parts.append(
             json.dumps(result.structured_content, indent=2, ensure_ascii=False)
         )
@@ -235,10 +209,6 @@ def render(result: CallToolResult) -> str:
 
 
 def _validator_for(schema: dict[str, Any]) -> Any:
-    """A JSON Schema validator for the server's schema, or None if the schema
-    itself is broken (then the server is left to check its own arguments).
-    The 2026-07-28 spec says schemas are JSON Schema 2020-12 unless they say
-    otherwise with `$schema`, which `validator_for` honours."""
     if not schema:
         return None
     cls = validators.validator_for(schema, default=validators.Draft202012Validator)

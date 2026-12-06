@@ -56,7 +56,6 @@ def asks(*calls):
 
 
 def make(tmp_path, replies, project="project"):
-    """An agent whose conversation is saved under tmp_path/home."""
     (tmp_path / project).mkdir(exist_ok=True)
     provider = FakeProvider(replies)
     agent = Agent(provider, "sys", 100, ToolRegistry([Shout()]))
@@ -73,9 +72,6 @@ def run(agent, text):
 
 def lines(store):
     return [json.loads(line) for line in store.path.read_text().splitlines()]
-
-
-# --- Writing ---------------------------------------------------------------------
 
 
 def test_every_kind_of_block_survives_being_saved_and_read_back():
@@ -105,7 +101,7 @@ def test_nothing_is_written_until_something_is_said(tmp_path):
 def test_each_message_is_on_disk_as_soon_as_it_happens(tmp_path):
     agent, store = make(tmp_path, [asks(("t1", "shout", {"text": "hi"})), "Done."])
     events = agent.run_turn("go")
-    next(events)  # one event in: the user's message is already saved
+    next(events)
     assert [r["type"] for r in lines(store)] == ["meta", "message"]
 
     list(events)
@@ -120,7 +116,7 @@ def test_each_message_is_on_disk_as_soon_as_it_happens(tmp_path):
         "user",
         "assistant",
     ]
-    assert [r["type"] for r in saved].count("spent") == 2  # one line per model call
+    assert [r["type"] for r in saved].count("spent") == 2
     assert load(store.path).messages == agent.messages
 
 
@@ -149,7 +145,7 @@ def test_an_interrupted_turn_is_saved_with_its_loose_ends_tied(tmp_path):
     for event in turn:
         if type(event).__name__ == "ToolStarted":
             break
-    turn.close()  # the user stops it
+    turn.close()
     assert load(store.path).messages == agent.messages
     assert history_problems(load(store.path).messages) == []
 
@@ -161,9 +157,7 @@ def test_compaction_is_logged_as_a_replacement_not_a_rewrite(tmp_path):
     list(agent.compact())
     run(agent, "two")
 
-    assert store.path.read_text().startswith(
-        before
-    )  # nothing already written was touched
+    assert store.path.read_text().startswith(before)
     assert "replaced" in [r["type"] for r in lines(store)]
     assert [m.text for m in load(store.path).messages] == [
         COMPACTED_NOTE,
@@ -180,7 +174,7 @@ def test_clearing_starts_a_new_session_and_keeps_the_old_one(tmp_path):
     agent.reset()
     run(agent, "two")
     assert store.path != old and old.exists()
-    assert [s.title for s in store.saved()] == ["two", "one"]  # most recent first
+    assert [s.title for s in store.saved()] == ["two", "one"]
 
 
 def test_a_disk_problem_does_not_stop_the_conversation(tmp_path):
@@ -194,7 +188,6 @@ def test_unreadable_tail_in_an_open_session_keeps_the_conversation_running(tmp_p
     agent, store = make(tmp_path, ["hello", "still here"])
     run(agent, "hi")
     path = store.path
-    # Another writer left a complete message this version cannot read.
     contents = (
         path.read_bytes()
         + b'{"type":"message","role":"user","content":[{"type":"image"}]}'
@@ -213,17 +206,12 @@ def test_unreadable_tail_in_an_open_session_keeps_the_conversation_running(tmp_p
     assert path.read_bytes() == contents
 
 
-# --- Reading back --------------------------------------------------------------------
-
-
 def test_a_half_written_last_line_is_ignored_but_damage_elsewhere_is_not(tmp_path):
     agent, store = make(tmp_path, ["hello"])
     run(agent, "hi")
     good = store.path.read_text()
 
-    store.path.write_text(
-        good + '{"type": "message", "role": "user", "cont'
-    )  # killed mid-write
+    store.path.write_text(good + '{"type": "message", "role": "user", "cont')
     assert len(load(store.path).messages) == 2
 
     store.path.write_text(
@@ -258,9 +246,6 @@ def test_sessions_from_other_folders_are_not_listed(tmp_path):
     assert other.saved() == []
 
 
-# --- Resuming ---------------------------------------------------------------------------
-
-
 def test_resuming_brings_the_conversation_back_and_carries_on_in_the_same_file(
     tmp_path,
 ):
@@ -268,7 +253,7 @@ def test_resuming_brings_the_conversation_back_and_carries_on_in_the_same_file(
     run(agent, "go")
     path = store.path
 
-    later, later_store = make(tmp_path, ["and more"])  # a new run of Wren, later
+    later, later_store = make(tmp_path, ["and more"])
     note = resume_session(later, later_store, later_store.find(None))
     assert "Resumed" in note and "4 messages" in note
     assert later.messages == agent.messages and later.context_tokens > 0
@@ -290,10 +275,8 @@ def test_resuming_restores_the_token_totals_and_the_size_exactly(tmp_path):
 
     later, later_store = make(tmp_path, [])
     resume_session(later, later_store, later_store.find(None))
-    assert later.usage == agent.usage  # every model call, the compaction's included
-    assert (
-        later.context_tokens == agent.context_tokens
-    )  # the measured size, not a guess
+    assert later.usage == agent.usage
+    assert later.context_tokens == agent.context_tokens
     assert "0 tokens in" not in run_command(later, "/usage").text
 
 
@@ -305,9 +288,7 @@ def test_a_session_file_with_no_usage_lines_still_resumes_with_an_estimate(tmp_p
         for line in store.path.read_text().splitlines()
         if '"type": "spent"' not in line
     ]
-    store.path.write_text(
-        "\n".join(kept) + "\n"
-    )  # as an older Wren would have written it
+    store.path.write_text("\n".join(kept) + "\n")
 
     later, later_store = make(tmp_path, [])
     resume_session(later, later_store, later_store.find(None))
@@ -324,9 +305,7 @@ def test_clearing_resets_the_totals_for_the_new_conversation(tmp_path):
 def test_a_small_conversation_shows_as_under_one_percent_not_zero(tmp_path):
     agent, _store = make(tmp_path, ["hello"])
     agent.context_cap = 150_000
-    assert (
-        "0 tokens, 0% of" in run_command(agent, "/usage").text
-    )  # nothing yet: 0% is true
+    assert "0 tokens, 0% of" in run_command(agent, "/usage").text
     run(agent, "hi")
     assert "<1% of the 150,000 budget" in run_command(agent, "/usage").text
 
@@ -367,7 +346,6 @@ def test_usage_says_where_the_window_came_from_and_how_the_budget_follows(tmp_pa
 
 def test_resuming_a_session_that_was_killed_mid_turn_ties_it_off(tmp_path):
     _agent, store = make(tmp_path, [asks(("t1", "shout", {"text": "hi"}))])
-    # Killed outright while the tool was pending: no chance to tidy up.
     store.append(Message.user("go"))
     store.append(asks(("t1", "shout", {"text": "hi"})))
 
@@ -376,9 +354,7 @@ def test_resuming_a_session_that_was_killed_mid_turn_ties_it_off(tmp_path):
     assert later.messages[2].tool_results[0].content == NEVER_RECORDED
     assert later.messages[3].text == RESUMED_NOTE
     assert history_problems(later.messages) == []
-    assert (
-        load(later_store.path).messages == later.messages
-    )  # the tidy-up was saved too
+    assert load(later_store.path).messages == later.messages
 
     run(later, "continue")
     assert history_problems(later.messages) == []
@@ -423,9 +399,6 @@ def test_the_resume_command(tmp_path):
     assert result.resumed and [m.text for m in agent.messages] == ["one", "first"]
 
 
-# --- Switching models ----------------------------------------------------------------------
-
-
 def test_switching_model_takes_effect_on_the_next_request_and_is_recorded(tmp_path):
     agent, store = make(tmp_path, ["one", "two"])
     run(agent, "hi")
@@ -443,9 +416,6 @@ def test_switching_model_takes_effect_on_the_next_request_and_is_recorded(tmp_pa
     } in lines(store)
     assert load(store.path).model == "demo-large"
     assert "Already using demo-large" in run_command(agent, "/model demo-large").text
-
-
-# --- Effort ---------------------------------------------------------------------------------
 
 
 def test_effort_is_sent_from_the_next_request_on_and_default_means_unset(tmp_path):
@@ -479,7 +449,6 @@ def test_switching_model_puts_effort_back_to_that_models_default(tmp_path):
 
 
 def test_a_model_with_no_separate_effort_setting_points_you_to_the_model_list(tmp_path):
-    # The other kind of provider: effort, if there's a choice, is part of the model's name.
     agent, _store = make(tmp_path, [])
     assert effort_list(agent) == (["low", "medium", "high"], "")
     agent.set_model("demo-fast")
@@ -499,9 +468,7 @@ def test_a_session_remembers_its_effort_and_resuming_restores_it(tmp_path):
     agent.set_model("demo-large")
     agent.set_effort("low")
     run(agent, "hi")
-    assert (
-        lines(store)[0]["effort"] == "low"
-    )  # set before the file existed, so the first line carries it
+    assert lines(store)[0]["effort"] == "low"
 
     later, later_store = make(tmp_path, [])
     note = resume_session(later, later_store, later_store.find(None))
@@ -515,11 +482,9 @@ def test_usage_says_what_the_default_effort_is_and_where_that_comes_from(tmp_pat
     assert (
         "Effort asked for: the model's default, which is medium for scripted" in shown
     )
-    assert (
-        "(the fake provider's own rule)" in shown
-    )  # the source is named: it isn't from the API
+    assert "(the fake provider's own rule)" in shown
 
-    agent.set_model("demo-fast")  # a model whose default isn't known
+    agent.set_model("demo-fast")
     assert (
         "Wren doesn't know what that is for demo-fast"
         in run_command(agent, "/usage").text
@@ -543,13 +508,11 @@ def test_usage_separates_what_wren_sent_from_what_the_provider_reported(tmp_path
     )
 
     agent.set_effort("high")
-    assert (
-        "sent with: no effort setting" in run_command(agent, "/usage").text
-    )  # asked for, not yet sent
+    assert "sent with: no effort setting" in run_command(agent, "/usage").text
     run(agent, "again")
     second = run_command(agent, "/usage").text
     assert "Last request was sent with: effort high" in second
-    assert "Thinking in the last reply: 200 of" in second  # the measurable effect
+    assert "Thinking in the last reply: 200 of" in second
 
 
 def test_thinking_tokens_are_saved_and_restored_with_the_other_totals(tmp_path):
@@ -588,9 +551,6 @@ def test_ago():
     assert ago(now - timedelta(days=3), now) == "3 days ago"
 
 
-# --- Switching provider ------------------------------------------------------------------------
-
-
 def test_switching_provider_keeps_the_conversation_and_is_recorded(
     tmp_path, monkeypatch
 ):
@@ -607,7 +567,6 @@ def test_switching_provider_keeps_the_conversation_and_is_recorded(
         and "full price" in result.text
     )
     assert agent.provider.name == "openai" and agent.messages == history
-    # Wren's own default for OpenAI: that model, at xhigh effort.
     assert lines(store)[-1] == {
         "type": "model",
         "provider": "openai",
@@ -627,11 +586,9 @@ def test_switching_back_returns_to_the_model_that_was_in_use_there(
     switch_provider(agent, "openai")
     agent.set_model("gpt-6-astra")
     switch_provider(agent, "anthropic")
-    assert (
-        agent.provider.model == "claude-opus-5-5"
-    )  # never used here: the provider's usual model
+    assert agent.provider.model == "claude-opus-5-5"
     switch_provider(agent, "openai")
-    assert agent.provider.model == "gpt-6-astra"  # used here before: back to it
+    assert agent.provider.model == "gpt-6-astra"
 
 
 def test_a_provider_without_a_key_or_a_name_that_is_not_one_changes_nothing(
@@ -663,7 +620,7 @@ def test_resuming_goes_back_to_the_sessions_provider_when_it_can(tmp_path, monke
     store.append(Message.user("a message sent while on openai"))
     store.append(Message.assistant("and its reply"))
 
-    later, later_store = make(tmp_path, [])  # a new run, starting on the fake provider
+    later, later_store = make(tmp_path, [])
     note = resume_session(later, later_store, later_store.find(None))
     assert (later.provider.name, later.provider.model, later.provider.effort) == (
         "openai",
@@ -718,7 +675,6 @@ def test_unreadable_complete_record_is_preserved(tmp_path, record):
 
 
 def test_colliding_project_names_only_list_their_own_sessions(tmp_path):
-    # The cwd is just metadata. Use short paths since long ones get a hash.
     a = SessionStore(Path("/x/my-app"), "fake", "model", home=tmp_path)
     b = SessionStore(Path("/x/my_app"), "fake", "model", home=tmp_path)
     a.append(Message.user("first"))

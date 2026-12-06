@@ -42,9 +42,9 @@ def test_pixel_master_is_a_connected_16_square_silhouette():
             for point in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
             if point in solid and point not in visited
         )
-    assert visited == solid  # no stray, disconnected pixels
-    assert PIXELS[4][11] == "."  # the eye stays a one-pixel cutout
-    assert all(PIXELS[y][x] == "." for x, y in ((6, 8), (8, 9), (6, 10)))  # > wing
+    assert visited == solid
+    assert PIXELS[4][11] == "."
+    assert all(PIXELS[y][x] == "." for x, y in ((6, 8), (8, 9), (6, 10)))
 
 
 def test_installed_package_bundles_the_same_terminal_mark():
@@ -77,7 +77,7 @@ def test_svgs_are_accessible_and_self_contained(name):
         }
         assert all(not key.endswith("href") for key in node.attrib)
         if name != "preview.svg":
-            assert node.tag != SVG + "text"  # the wordmarks need no font
+            assert node.tag != SVG + "text"
 
 
 def test_pixel_svg_uses_the_exact_master_grid():
@@ -107,7 +107,7 @@ def test_terminal_blocks_preserve_both_pixels_per_cell():
         cells = [halves[char] for char in row.ljust(16)]
         decoded.extend("".join(cell[half] for cell in cells) for half in (0, 1))
     assert tuple(decoded) == PIXELS
-    assert "\x1b" not in "".join(rows)  # no ANSI or fixed terminal colours
+    assert "\x1b" not in "".join(rows)
 
 
 def test_documented_terminal_preview_matches_the_real_asset():
@@ -119,7 +119,7 @@ def test_documented_terminal_preview_matches_the_real_asset():
 def test_ascii_is_a_proportion_correct_fallback():
     data = (ASSETS / "wren-ascii.txt").read_bytes()
     rows = data.decode("ascii").splitlines()
-    assert len(rows) == 14  # empty top/bottom border rows are omitted
+    assert len(rows) == 14
     for expected, row in zip(PIXELS[1:-1], rows, strict=True):
         assert len(row) <= 32
         assert row.ljust(32) == "".join(
@@ -151,12 +151,10 @@ def test_pngs_are_transparent_nearest_neighbour_versions_of_the_grid(size):
     assert len(raw) == size * stride
     copper = bytes.fromhex(SOURCE["COPPER"][1:]) + b"\xff"
     for y in range(size):
-        assert raw[y * stride] == 0  # no filtering
+        assert raw[y * stride] == 0
         for x in range(size):
             start = y * stride + 1 + x * 4
             expected = (
                 copper if PIXELS[y * 16 // size][x * 16 // size] == "#" else b"\x00" * 4
             )
-            assert (
-                raw[start : start + 4] == expected
-            )  # only opaque copper or transparent
+            assert raw[start : start + 4] == expected

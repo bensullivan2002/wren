@@ -25,18 +25,11 @@ from wren.messages import ToolSpec
 from wren.tools.base import Tool, ToolContext, ToolError, ToolResult
 from wren.tools.permissions import Permissions
 
-if TYPE_CHECKING:  # only for the type: importing it would load the MCP SDK every time
+if TYPE_CHECKING:
     from wren.mcp_servers import McpServers
 
-# Every result is re-sent to the model on every later request in the
-# conversation, so big results get expensive fast. 50,000 characters is
-# roughly 12,000 tokens. Individual tools have tighter limits of their own;
-# this is the safety net.
 MAX_OUTPUT_CHARS = 50_000
 
-# What the model is told when the user says no. It's written to stop the
-# obvious bad reactions: asking again, or reaching the same end another way
-# (say, `shell` with `echo ... > file` after a declined edit).
 DECLINED = (
     "The user declined this action, so it was not carried out. Don't retry it, "
     "and don't try to get the same result another way. Tell the user what you "
@@ -59,10 +52,7 @@ class ToolRegistry:
             self._tools[tool.name] = tool
         self.context = ToolContext(root=(root or Path.cwd()).resolve())
         self.max_output_chars = max_output_chars
-        # With no Permissions given, nothing that needs approval can run.
         self.permissions = permissions if permissions is not None else Permissions()
-        # The MCP servers whose tools are in this registry, if any were
-        # configured: kept here so /mcp can show them (cli.py sets it).
         self.mcp: McpServers | None = None
 
     def __len__(self) -> int:
@@ -75,16 +65,9 @@ class ToolRegistry:
         return self._tools.get(name)
 
     def specs(self) -> list[ToolSpec]:
-        """What we tell the model about every tool, sent with each request."""
         return [tool.spec() for tool in self._tools.values()]
 
     def run(self, name: str, args: Any) -> ToolResult:
-        """Run one tool call. Returns an error result rather than raising.
-
-        The only exception that escapes is KeyboardInterrupt (Ctrl-C), which
-        isn't an `Exception`, so the user can always stop a slow tool, or
-        back out at a permission prompt.
-        """
         tool = self._tools.get(name)
         if tool is None:
             return _error(

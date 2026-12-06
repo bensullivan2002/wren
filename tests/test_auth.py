@@ -96,9 +96,6 @@ def token_answer(key, scope=FULL_SCOPE, access="at-1", refresh="rt-1", **claims)
 
 
 class FakeHttp:
-    """OpenAI's sign-in service, played back: discovery, keys, and queued
-    answers for the token and revocation endpoints. Records what was sent."""
-
     def __init__(self, key, tokens=(), revocations=(), delay=0.0):
         public = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
         self.jwks = {"keys": [{**public, "kid": "k1", "alg": "RS256", "use": "sig"}]}
@@ -164,7 +161,6 @@ def saved(store, scopes=FULL_SCOPE, saved_at=NOW, **changes):
 
 
 def test_the_real_http_client_only_ever_uses_https():
-    # urllib would happily open these; the sign-in must not.
     for address in (
         "http://auth.openai.com/x",
         "file:///etc/passwd",
@@ -176,11 +172,7 @@ def test_the_real_http_client_only_ever_uses_https():
             UrllibHttp().post_form(address, {"token": "rt-1"})
 
 
-# --- The request to sign in ----------------------------------------------------------
-
-
 def test_the_pkce_challenge_matches_rfc_7636s_worked_example():
-    # RFC 7636, appendix B: this verifier must give exactly this challenge.
     verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     assert challenge_for(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
@@ -214,7 +206,7 @@ def test_a_first_sign_in_asks_to_register_wren_with_this_computer():
     assert sent["code_challenge_method"] == "S256"
     assert (sent["state"], sent["nonce"]) == ("state-1", "nonce-1")
     assert "id_token_hint" not in sent and "prompt" not in sent
-    assert "%20" in url and "+" not in url  # each value percent-encoded
+    assert "%20" in url and "+" not in url
 
 
 def test_a_returning_sign_in_reuses_its_client_and_hints_at_the_account(store):
@@ -223,16 +215,13 @@ def test_a_returning_sign_in_reuses_its_client_and_hints_at_the_account(store):
     assert sent["id_token_hint"] == "old-id-token"
     assert sent["login_hint"] == "ben@example.com"
     assert sent["ext_agent_host_id"] == "urn:uuid:host-1"
-    assert "prompt" not in sent  # an ordinary sign-in doesn't force consent
+    assert "prompt" not in sent
 
 
 def test_after_declining_plan_usage_signing_in_again_asks_for_consent(store):
     sent = query(attempt(saved(store, scopes=NO_PLAN_SCOPE)).authorize_url())
     assert sent["prompt"] == "consent"
     assert "chatgpt.tokens.use.direct" in sent["scope"]
-
-
-# --- The browser's answer ------------------------------------------------------------
 
 
 def test_a_first_sign_in_is_verified_and_saved_owner_only(key, store):
@@ -243,12 +232,12 @@ def test_a_first_sign_in_is_verified_and_saved_owner_only(key, store):
 
     url, form = http.posts[0]
     assert url == TOKEN_URL
-    assert form.pop("code_verifier")  # its value: the next test
+    assert form.pop("code_verifier")
     assert form == {
         "grant_type": "authorization_code",
-        "client_id": CLIENT,  # the issued ID, not dynamic_agent_client
+        "client_id": CLIENT,
         "code": "code-1",
-        "redirect_uri": "http://127.0.0.1:1455/auth/callback",  # exactly as sent before
+        "redirect_uri": "http://127.0.0.1:1455/auth/callback",
         "resource": RESOURCE,
     }
     assert (credentials.subject, credentials.email, credentials.client_id) == (
@@ -261,7 +250,7 @@ def test_a_first_sign_in_is_verified_and_saved_owner_only(key, store):
     assert stat.S_IMODE(os.stat(store.path).st_mode) == 0o600
     assert stat.S_IMODE(os.stat(store.root).st_mode) == 0o700
     assert "at-1" not in repr(credentials) and "rt-1" not in repr(credentials)
-    assert not list(store.root.glob("*.tmp"))  # the side file was renamed into place
+    assert not list(store.root.glob("*.tmp"))
 
 
 def test_the_code_exchange_sends_this_attempts_own_verifier(key, store):
@@ -277,7 +266,6 @@ def test_an_answer_with_the_wrong_state_is_ignored_before_anything_else(key, sto
     for wrong in (answer(state="forged"), {"code": "code-1"}):
         with pytest.raises(SignInFailed, match="state"):
             finish_login(attempt(), wrong, store=store, http=http)
-    # Even an error in it isn't believed: the state is checked first.
     with pytest.raises(SignInFailed, match="state"):
         finish_login(
             attempt(),
@@ -359,7 +347,7 @@ def test_an_id_token_that_fails_a_check_saves_nothing(key, store, claims, compla
 def test_an_id_token_signed_with_another_key_is_refused(key, store):
     impostor = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     forged = token_answer(key)
-    forged.body["id_token"] = id_token(impostor)  # same kid, wrong key
+    forged.body["id_token"] = id_token(impostor)
     with pytest.raises(SignInFailed, match="InvalidSignatureError"):
         finish_login(
             attempt(), answer(), store=store, http=FakeHttp(key, tokens=[forged])
@@ -368,10 +356,6 @@ def test_an_id_token_signed_with_another_key_is_refused(key, store):
 
 
 def test_an_id_token_signed_with_a_shared_secret_is_refused(key, store):
-    # The classic forgery: sign with HS256 (a shared-secret algorithm),
-    # using OpenAI's PUBLIC key, which anyone has, as the "secret". A
-    # verifier that let the token pick its algorithm would accept it. Only
-    # public-key algorithms are accepted here, so it fails.
     public_pem = key.public_key().public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
@@ -386,8 +370,6 @@ def test_an_id_token_signed_with_a_shared_secret_is_refused(key, store):
 
 
 def hs256_by_hand(claims, secret):
-    # PyJWT refuses to use a PEM key as an HMAC secret (rightly), so the
-    # token is put together by hand, as an attacker would.
     def part(data):
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
@@ -423,9 +405,6 @@ def test_a_token_answer_that_doesnt_list_scopes_grants_no_plan_usage(key, store)
         attempt(), answer(), store=store, http=FakeHttp(key, tokens=[reply])
     )
     assert credentials.scopes == [] and not credentials.plan_usage_allowed
-
-
-# --- Using the sign-in: refreshing --------------------------------------------------
 
 
 def test_with_no_sign_in_every_request_is_told_how_to_sign_in(store):
@@ -470,7 +449,7 @@ def test_a_token_near_its_end_is_refreshed_and_everything_replaced_at_once(key, 
         "client_id": CLIENT,
         "refresh_token": "rt-1",
         "resource": RESOURCE,
-    }  # no scope: the grant is kept as it was
+    }
     after = store.load()
     assert (after.access_token, after.refresh_token) == ("at-2", "rt-2")
     assert after.saved_at == later.isoformat() and after.id_token == "old-id-token"
@@ -522,9 +501,6 @@ def test_a_temporary_failure_keeps_the_sign_in(key, store, failure):
 
 
 def test_concurrent_refreshes_spend_the_refresh_token_once(key, store):
-    # Two Wrens (here, five threads with sessions of their own) find the
-    # token stale at once. Only one may refresh: the others wait for the
-    # lock, re-read, and use what it saved.
     saved(store)
     renewed = HttpResponse(
         200, {"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600}
@@ -544,9 +520,6 @@ def test_concurrent_refreshes_spend_the_refresh_token_once(key, store):
     assert len(http.posts) == 1 and got == ["at-2"] * 5
 
 
-# --- Signing out -------------------------------------------------------------------
-
-
 def test_signing_out_ends_the_session_then_forgets_the_tokens(key, store):
     saved(store)
     host = store.host_id()
@@ -561,7 +534,7 @@ def test_signing_out_ends_the_session_then_forgets_the_tokens(key, store):
     ]
     after = store.load()
     assert not after.signed_in and after.client_id == CLIENT
-    assert store.host_id() == host  # the computer's ID outlives signing out
+    assert store.host_id() == host
 
 
 def test_an_unconfirmed_sign_out_still_forgets_the_tokens_and_says_so(key, store):
@@ -586,9 +559,6 @@ def test_signing_out_when_signed_out_does_nothing(key, store):
     assert http.posts == []
 
 
-# --- The whole thing, through the browser's return visit ------------------------------
-
-
 def visit(url):
     try:
         with urllib.request.urlopen(url, timeout=5) as response:
@@ -598,8 +568,6 @@ def visit(url):
 
 
 def browser(answer_with):
-    """A pretend browser: reads the sign-in address Wren opened, and comes
-    back to Wren's server the way OpenAI would send it."""
     statuses = []
 
     def open_browser(url):
@@ -618,11 +586,10 @@ def browser(answer_with):
 
 
 def test_wren_login_end_to_end(key, store, monkeypatch, capsys):
-    monkeypatch.setattr("wren.auth.chatgpt.PREFERRED_PORT", 0)  # any free port
+    monkeypatch.setattr("wren.auth.chatgpt.PREFERRED_PORT", 0)
     http = FakeHttp(key)
 
     def reply(sent):
-        # Wren chose the nonce; the pretend OpenAI puts it in the ID token.
         http.tokens.append(token_answer(key, nonce=sent["nonce"]))
         return {"code": "code-1", "state": sent["state"], "client_id": CLIENT}
 
@@ -638,9 +605,9 @@ def test_wren_login_end_to_end(key, store, monkeypatch, capsys):
         "shared with ChatGPT" in shown and "https://chatgpt.com/settings/usage" in shown
     )
     assert "--auth chatgpt" in shown
-    assert open_browser.statuses == [404, 200]  # the favicon wasn't taken as the answer
+    assert open_browser.statuses == [404, 200]
     assert store.load().plan_usage_allowed
-    assert "code-1" not in capsys.readouterr().err  # the server logged nothing
+    assert "code-1" not in capsys.readouterr().err
 
 
 def test_wren_login_reports_a_refusal_and_saves_nothing(key, store, monkeypatch):
@@ -683,9 +650,6 @@ def test_the_callback_server_gives_up_and_moves_off_a_busy_port():
             assert str(taken) not in server.redirect_uri
             assert server.redirect_uri.startswith("http://127.0.0.1:")
             assert server.wait(timeout=0.2) is None
-
-
-# --- What `wren auth-status` and `wren logout` say ------------------------------------
 
 
 def test_status_shows_the_account_and_never_a_token(store):

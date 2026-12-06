@@ -76,14 +76,11 @@ class WriteFile(Tool):
         )
 
     def _plan(self, args: Input, ctx: ToolContext):
-        """Returns (path, display name, current text or None if new, line ending to write with)."""
         path = resolve_for_writing(ctx, args.path)
         name = shown(ctx, path)
         if path.is_dir():
             raise ToolError(f"{name} is a folder, so it can't be written as a file.")
         if not path.exists():
             return path, name, None, "\n"
-        before, newline = read_text(
-            path, name
-        )  # refuses binary files: we won't overwrite those
+        before, newline = read_text(path, name)
         return path, name, before, newline

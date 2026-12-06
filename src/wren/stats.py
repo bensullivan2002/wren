@@ -33,43 +33,32 @@ from wren.tools.registry import DECLINED
 
 class RunStats:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self.clock = clock  # a test can pass its own, and move time by hand
+        self.clock = clock
         self.opened_at = clock()
 
-        # Spending.
-        self.usage = Usage()  # every model call since Wren opened, compaction included
-        self.cost = Decimal(0)  # US dollars, for the calls whose model has known prices
-        self.unpriced_calls = 0  # calls to a model with unknown prices: not in `cost`
+        self.usage = Usage()
+        self.cost = Decimal(0)
+        self.unpriced_calls = 0
         self.compactions = 0
 
-        # Turns.
-        self.turns = 0  # messages you've sent
+        self.turns = 0
         self.finished_turns = 0
-        self.finished_turn_tokens = 0  # across all finished turns, for the average
+        self.finished_turn_tokens = 0
         self.last_turn_seconds: float | None = None
         self.last_turn_tokens: int | None = None
-        self.first_word_seconds: float | None = (
-            None  # in the latest model call that wrote any text
-        )
-        # (provider, model asked for, model the provider says answered), for the latest reply
+        self.first_word_seconds: float | None = None
         self.last_reply: tuple[str, str, str] | None = None
 
-        # Tools.
-        self.tool_calls: Counter[str] = (
-            Counter()
-        )  # tool name -> how many times it was called
+        self.tool_calls: Counter[str] = Counter()
         self.files_changed: set[Path] = set()
-        self.tool_errors = 0  # results that were errors; a "no" from you isn't counted
+        self.tool_errors = 0
 
-        # The turn in progress, if there is one.
         self._turn_started: float | None = None
         self._tokens_at_turn_start = 0
-        self.calls_this_turn = 0  # model calls finished in this turn
-        self.waiting_for_model = False  # a model call is in progress
-        self._call_started: float | None = None  # ...and hasn't written any text yet
+        self.calls_this_turn = 0
+        self.waiting_for_model = False
+        self._call_started: float | None = None
         self.running_tool: ToolUseBlock | None = None
-
-    # --- What the front end tells us ------------------------------------------
 
     def start_turn(self) -> None:
         now = self.clock()
@@ -80,8 +69,6 @@ class RunStats:
         self._model_call_starts(now)
 
     def end_turn(self) -> None:
-        """The turn is over, however it ended. Does nothing if no turn was
-        running: /compact, for instance, ends the same way but isn't a turn."""
         if self._turn_started is None:
             return
         self.last_turn_seconds = self.clock() - self._turn_started
@@ -94,11 +81,8 @@ class RunStats:
         self.running_tool = None
 
     def record(self, event: Any, provider: Provider) -> None:
-        """Take note of one event from the agent. `provider` is the one the
-        agent is using now: it's what the event's model call was made with,
-        since the model can only be changed between turns."""
         if isinstance(event, TextDelta):
-            if self._call_started is not None:  # the first words of this call
+            if self._call_started is not None:
                 self.first_word_seconds = self.clock() - self._call_started
                 self._call_started = None
 
@@ -120,9 +104,6 @@ class RunStats:
                 self.tool_errors += 1
             if result.change is not None and not result.is_error:
                 self.files_changed.add(result.change.path)
-            # When the last tool in a batch finishes, the agent calls the
-            # model again straight away. If another tool follows instead,
-            # ToolStarted will say so in a moment.
             self._model_call_starts(self.clock())
 
         elif isinstance(event, Compacted):
@@ -136,7 +117,7 @@ class RunStats:
 
     def _spent(self, usage: Usage, provider: Provider) -> None:
         if usage == Usage():
-            return  # no call was made (compaction with nothing to compact)
+            return
         self.usage += usage
         prices = prices_of(provider)
         cost = prices.cost(usage) if prices else None
@@ -145,11 +126,8 @@ class RunStats:
         else:
             self.cost += cost
 
-    # --- What the front end reads back ------------------------------------------
-
     @property
     def total_tokens(self) -> int:
-        """Every token billed: everything sent, however it was billed, and everything written."""
         return self.usage.sent_tokens + self.usage.output_tokens
 
     @property
@@ -158,16 +136,12 @@ class RunStats:
 
     @property
     def step(self) -> int:
-        """Which model call of the turn we're on: the number the step
-        limit (`Agent.max_steps`) counts."""
         return self.calls_this_turn + (1 if self.waiting_for_model else 0)
 
     def elapsed(self) -> float:
-        """Seconds since Wren opened."""
         return self.clock() - self.opened_at
 
     def turn_elapsed(self) -> float | None:
-        """Seconds the current turn has been running, or None between turns."""
         return None if self._turn_started is None else self.clock() - self._turn_started
 
     def average_turn_tokens(self) -> int | None:
@@ -176,25 +150,16 @@ class RunStats:
         return round(self.finished_turn_tokens / self.finished_turns)
 
     def cache_hit(self) -> float | None:
-        """The share of input that was read from the cache, 0 to 1."""
         sent = self.usage.sent_tokens
         return self.usage.cache_read_tokens / sent if sent else None
 
     def cost_per_minute(self) -> Decimal | None:
-        """US dollars per minute since Wren opened. None in the first minute,
-        when a single reply would make the rate look enormous, and when no
-        call so far has had a known price."""
         minutes = Decimal(self.elapsed()) / 60
         if minutes < 1 or (self.unpriced_calls and not self.cost):
             return None
         return self.cost / minutes
 
     def answered_by_another(self, provider: Provider) -> str | None:
-        """The model the provider says wrote the latest reply, if it isn't
-        the one Wren asked for. Providers often answer with a dated version
-        of the name asked for (asked "x", answered "x-2026-09-01"), so a
-        name that merely starts with the one asked for counts as the same.
-        Says nothing once the model has been changed since that reply."""
         if self.last_reply is None:
             return None
         name, asked, answered = self.last_reply
@@ -204,8 +169,6 @@ class RunStats:
 
 
 def prices_of(provider: Provider) -> Prices | None:
-    """The provider's prices for its current model, or None if it doesn't
-    know them, or has no way to say (a provider written before prices were)."""
     try:
         return provider.prices()
     except Exception:  # noqa: BLE001 - the footer shows £? rather than fail

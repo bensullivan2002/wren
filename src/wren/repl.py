@@ -50,16 +50,10 @@ from wren.settings import UserDefaults
 from wren.tools import Decision, PermissionRequest
 
 try:
-    # On macOS and Linux, importing readline quietly upgrades input(): arrow
-    # keys, line editing and history (press Up for your last message).
     import readline  # noqa: F401
-except ImportError:  # Windows has no readline; input() still works.
+except ImportError:
     pass
 
-
-# --- A little colour ------------------------------------------------------
-# ANSI escape codes: "\033[2m" turns on dim text, "\033[0m" resets. We only
-# use them when writing to a real terminal, and respect the NO_COLOR convention.
 
 _COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
 
@@ -77,13 +71,9 @@ dim, bold, red, green, cyan, yellow = (
     _style("33"),
 )
 
-# Inside an input() prompt, escape codes must be wrapped in \001...\002 so
-# readline knows they take up no space on screen. Without that, long lines
-# and history recall leave the cursor in the wrong place.
+# D161: \001 and \002 tell readline the escape codes take no space.
 PROMPT = "\001\033[1;36m\002›\001\033[0m\002 " if _COLOR else "> "
 
-# A permission prompt shows at most this much of a diff or a new file. Enough
-# to judge most changes; a huge one says how much more there is.
 MAX_DETAIL_LINES = 40
 
 KEYS_HELP = """\
@@ -107,17 +97,11 @@ class Repl:
         self.agent = agent
         self.memory = memory
         self.sessions = sessions
-        # Read, never written: plain mode has no picker, so nothing here
-        # makes a choice that should outlive the session.
         self.defaults = defaults
-        self.notice = (
-            notice  # something to say at startup, e.g. which session was resumed
-        )
-        self.choose_session = (
-            choose_session  # started with --resume: begin by listing saved sessions
-        )
+        self.notice = notice
+        self.choose_session = choose_session
         self.out = out
-        self._mid_line = False  # True when streamed text didn't end with a newline
+        self._mid_line = False
 
     def say(self, text: str = "", end: str = "\n") -> None:
         print(text, end=end, file=self.out, flush=True)
@@ -130,7 +114,6 @@ class Repl:
         )
         self.say(dim("Type a message, /help for commands, Ctrl-D to quit."))
         if self.memory:
-            # These files influence the model; in a cloned project you didn't write them.
             for announcement in self.memory.announcements():
                 self.say(dim(announcement))
         if self.notice:
@@ -142,10 +125,10 @@ class Repl:
             self.say()
             try:
                 line = input(PROMPT).strip()
-            except EOFError:  # Ctrl-D
+            except EOFError:
                 self.say()
                 return
-            except KeyboardInterrupt:  # Ctrl-C at the prompt: clear the line
+            except KeyboardInterrupt:
                 self.say()
                 continue
 
@@ -156,8 +139,6 @@ class Repl:
                     return
                 continue
             self.turn(line)
-
-    # --- One conversational turn ------------------------------------------
 
     def turn(self, text: str) -> None:
         self._mid_line = False
@@ -192,8 +173,6 @@ class Repl:
                 self.say(red("[reply cut off: hit the max_tokens limit]"))
 
         elif isinstance(event, ToolStarted):
-            # Printed without a newline, so the result can finish the line
-            # (unless a permission prompt comes in between).
             headline, detail = plain_call(event.call)
             self.say(
                 cyan("  ▸ ") + headline + (dim(f"  {detail}") if detail else ""), end=""
@@ -237,19 +216,10 @@ class Repl:
             self.say()
             self._mid_line = False
 
-    # --- Permission prompts ---------------------------------------------------
-
     def ask_permission(self, request: PermissionRequest) -> Decision:
-        """Show what a tool wants to do and read the user's answer.
-
-        This is called from deep inside a turn (agent -> registry ->
-        permissions -> here), while the "▸ tool(...)" line is still open.
-        """
         self._end_line()
         self.say(yellow(f"    {request.title}"))
         if request.explanation:
-            # The model's own words, labelled as such, and never shown
-            # without the thing itself underneath.
             self.say(f"    Wren says: {request.explanation}")
             self.say(dim("    That is Wren's description. What will actually run is:"))
         lines = request.detail.splitlines()
@@ -266,10 +236,9 @@ class Repl:
         while True:
             try:
                 answer = input(f"    Allow? {choices}: ").strip().lower()
-            except EOFError:  # Ctrl-D, or no more input: the safe answer is no
+            except EOFError:
                 self.say()
                 return Decision.DENY
-            # (Ctrl-C isn't caught here: it stops the whole turn, as it does anywhere else.)
             if answer in ("y", "yes"):
                 return Decision.ALLOW
             if answer in ("n", "no"):
@@ -283,10 +252,7 @@ class Repl:
                 )
             )
 
-    # --- Slash commands -----------------------------------------------------
-
     def command(self, line: str) -> bool:
-        """Run a slash command. Returns False when the REPL should exit."""
         result = run_command(
             self.agent, line, KEYS_HELP, self.memory, self.sessions, self.defaults
         )
@@ -309,8 +275,6 @@ class Repl:
         if result.text:
             self.say(red(result.text) if result.is_error else result.text)
         return not result.quit
-
-    # There's no picker in plain mode: list the choices, and say how to pick one.
 
     def list_models(self) -> None:
         models, problem = model_list(self.agent)
@@ -360,7 +324,6 @@ class Repl:
 
 
 def _colour_diff_line(line: str) -> str:
-    """Green for added lines, red for removed, as `git diff` does."""
     if line.startswith("+") and not line.startswith("+++"):
         return green(line)
     if line.startswith("-") and not line.startswith("---"):

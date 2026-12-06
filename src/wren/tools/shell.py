@@ -57,20 +57,15 @@ from wren.tools import sandbox
 from wren.tools.base import Tool, ToolContext, ToolError, ToolInput, ToolResult
 from wren.tools.permissions import PermissionRequest
 
-DEFAULT_TIMEOUT = 120  # seconds
+DEFAULT_TIMEOUT = 120
 MAX_TIMEOUT = 600
 MAX_OUTPUT_CHARS = 20_000
-POLL_SECONDS = 0.2  # how often a running command checks whether to stop
+POLL_SECONDS = 0.2
 
-# Characters that let one command line do more than run one program:
-# chaining (; & |), substitution (` $), redirection (< >), grouping, and
-# line breaks. A command containing any of them is never covered by "always".
 _SHELL_SYNTAX = set(";&|`$<>(){}\n\r\\")
 
 _PROTECTED = ", ".join(sandbox.PROTECTED)
 
-# What the model is told about the sandbox: in the tool's description, and
-# again when a sandboxed command fails, which is when it needs to know.
 _SANDBOX_RULES = (
     "Commands run in a sandbox: they can read files, but can write only inside the working directory "
     f"and temp folders (not {_PROTECTED}, in any folder), and have no network. For a command that needs more, such as "
@@ -128,19 +123,15 @@ class Shell(Tool):
         if not args.command.strip():
             raise ToolError("command is empty.")
         if _sandboxed(args):
-            # Nothing to ask (D117). The operating system enforces what a
-            # question would only ask about: writes inside the project, no
-            # network. run() decides sandboxing the same way, so a command
-            # that wasn't asked about can't run anywhere but the sandbox.
             return None
         word = command_word(args.command)
-        if sandbox.available():  # so the model asked to leave it
+        if sandbox.available():
             title, scope = (
                 "Run a shell command outside the sandbox",
                 f"shell-outside:{word}",
             )
             label = f"commands starting with `{word}`, outside the sandbox"
-        else:  # nothing to be inside or outside of: every command asks
+        else:
             title, scope, label = (
                 "Run a shell command",
                 f"shell:{word}",
@@ -180,33 +171,25 @@ class Shell(Tool):
             content += "\n\n[Stopped by the user before it finished. It may have partly completed.]"
             return ToolResult(content, summary="stopped", is_error=True)
         if exit_code != 0:
-            # Not marked as an error: the tool worked, and a failing test run
-            # is exactly the information the model asked for.
             content += f"\n\n[Exit code {exit_code}]"
-            # The sandbox's refusals look like any other failure ("Operation
-            # not permitted", "Could not resolve host"), so say it was there.
             if sandboxed:
                 content += f"\n{SANDBOX_NOTE}"
             return ToolResult(content, summary=f"exit {exit_code} · {size}")
         return ToolResult(content, summary=size)
 
 
+# D157: permission() and run() both decide with this, so what you're asked about is what runs.
 def _sandboxed(args: Shell.Input) -> bool:
-    """Whether this call runs in the sandbox, and so isn't asked about.
-    permission() and run() both ask, so what you're asked about is what runs."""
     return sandbox.available() and not args.outside_sandbox
 
 
 def command_word(command: str) -> str | None:
-    """The program a simple command runs ("pytest" for "pytest -q tests"), or
-    None if the command isn't simple enough for "always allow" to be safe."""
     if _SHELL_SYNTAX & set(command):
         return None
     try:
-        words = shlex.split(command)  # splits like a shell does, respecting quotes
-    except ValueError:  # e.g. an unclosed quote
+        words = shlex.split(command)
+    except ValueError:
         return None
-    # "FOO=1 pytest" sets a variable for the command; its first word isn't the program.
     if not words or "=" in words[0]:
         return None
     return words[0]
@@ -221,24 +204,17 @@ def _run(
     env: dict[str, str] | None = None,
     head_limit: int | None = None,
 ) -> tuple[str, int, str | None]:
-    """Run `command`: a command line for the shell, or a list of arguments
-    (a sandboxed shell, or a dedicated tool's fixed program arguments).
-    Returns (output, exit code, why it was stopped early: "timeout",
-    "cancelled", or None if it finished)."""
     posix = os.name == "posix"
     process = subprocess.Popen(  # noqa: S603 - sandboxed/approved shell, or fixed read-only tool arguments
         command,
         shell=isinstance(command, str),
         cwd=cwd,
         env=env,
-        stdin=subprocess.DEVNULL,  # anything that tries to read input gets "end of file" at once
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,  # interleave errors with output, as a terminal would
+        stderr=subprocess.STDOUT,
         text=True,
         errors="replace",
-        # A new "session" puts the shell and everything it starts into one
-        # process group that we can kill together. It also means Ctrl-C in
-        # the terminal reaches Wren only, and Wren decides what to stop.
         start_new_session=posix,
     )
     deadline = time.monotonic() + timeout
@@ -247,8 +223,6 @@ def _run(
     with process.stdout as pipe, ThreadPoolExecutor(max_workers=1) as reader:
         output = reader.submit(_read_output, pipe, head_limit)
         try:
-            # A child can keep the pipe open after the shell has exited, or
-            # close stdout early and keep running. Wait for both.
             while True:
                 wait([output], timeout=POLL_SECONDS)
                 if output.done():
@@ -272,7 +246,6 @@ def _run(
 
 
 def _read_output(pipe: IO[str], head_limit: int | None) -> str:
-    """Drain the pipe in chunks. GitHub needs the beginning, shell the end."""
     kept = ""
     total = 0
     while chunk := pipe.read(8192):
@@ -292,10 +265,9 @@ def _read_output(pipe: IO[str], head_limit: int | None) -> str:
 def _kill(process: subprocess.Popen, posix: bool) -> None:
     try:
         if posix:
-            # Killing only the shell would leave its children (the actual
-            # test run, say) alive and holding the output pipe open.
+            # D157: the whole group: killing only the shell leaves its children holding the pipe.
             os.killpg(process.pid, signal.SIGKILL)
         else:
             process.kill()
-    except ProcessLookupError:  # it finished in the meantime
+    except ProcessLookupError:
         pass
