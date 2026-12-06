@@ -284,7 +284,7 @@ The docs are written to teach, not just to reference:
   9. [Auto mode, and a sandbox to make it safe](docs/journal/09-auto-mode.md)
   10. [Paying with a ChatGPT plan: signing in with OAuth](docs/journal/10-chatgpt-sign-in.md)
 
-Additional entries: [GitHub reads without opening the shell's fence (issue #12)](docs/journal/12-github-reads.md).
+Additional entries: [GitHub reads without opening the shell's fence (issue #12)](docs/journal/12-github-reads.md); [Agent evals](docs/journal/19-evals.md).
 
 ## Roadmap
 
@@ -314,6 +314,19 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame looks pas
 uv is the one way in (D165): `uv sync` installs Wren and the `dev` dependency group (pytest, pre-commit, Pyrefly) at the versions in `uv.lock`, and `uv run` uses them. CI and the type-checking hook run the same commands.
 
 The tests use a fake model, so they need no API key and no network. The app's tests run it headless and press its keys.
+
+### Evals
+
+The tests can't say whether a *real* model follows Wren's rules. The evals can: each case is a tiny scratch project and a request, played through a real `Agent` with real tools, then graded by plain Python checks on the files and the tool calls (D167, D168).
+
+```bash
+uv run python -m evals --list                       # the cases
+uv run python -m evals --trials 3                   # all of them, three runs each, with Wren's default model
+uv run python -m evals --case declined-edit-is-respected --trials 5 --verbose
+uv run python -m evals --provider openai --model gpt-6.1-sol
+```
+
+It costs real money, so it isn't in CI or in `pytest`; it needs the same credentials as `wren`. The summary gives a pass rate per case and which check failed how often, and it exits 1 if any run failed. The cases cover reading before editing, a minimal diff, respecting a declined edit, `MEMORY.md` as the only place notes go, reporting test failures truthfully, citing `path:line`, and ignoring instructions hidden in a file. `tests/test_evals.py` checks the evals themselves offline, with scripted models.
 
 [Pyrefly](https://pyrefly.org) checks `src/` with its default rules, targeting Python 3.10 on Linux and macOS (D166). There is no baseline: the check must pass cleanly. It takes about a quarter of a second. Tests aren't type-checked yet. The hook checks all of `src/` when Python source, dependencies or its configuration changes, because a changed signature can break another module.
 
@@ -372,6 +385,13 @@ src/wren/
     shell.py        ┘
 tests/              unit and end-to-end tests
   mcp_demo_server.py  a tiny MCP server the tests start over stdio
+  test_evals.py       checks the evals offline: an ideal model passes, a bad one fails the right check
+evals/              agent evals against a real model (python -m evals); not part of pytest or CI
+  cases.py          the cases: files, a request, checks
+  checks.py         the checks: yes/no questions about a trace
+  trace.py          what a run leaves behind: tool calls, reply, files
+  runner.py         plays a case through a real Agent in a scratch folder
+  report.py         per-trial lines and the pass-rate summary
 docs/               architecture, decisions, build journal
 .github/
   workflows/ci.yml  lint, audit and tests, on every pull request

@@ -37,7 +37,7 @@ packages = ["src/wren"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 
 [tool.pyrefly]
 project-includes = ["src"]
@@ -53,4 +53,5 @@ extend-select = ["B", "S"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
+"evals/**" = ["S"]
 "docs/**" = ["S"]
