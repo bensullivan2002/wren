@@ -1,30 +1,9 @@
 """Where Wren keeps a ChatGPT sign-in, and how it keeps it safe.
 
-    ~/.wren/auth/          only you can open it (0700)
-        host.json          this computer's host ID: an identifier, not a secret
-        chatgpt.json       the signed-in account and its tokens (0600)
-        chatgpt.lock       held while a token is refreshed
-        host.lock          held while the host ID is first made
-
-Three things in this file matter more than they look:
-
-  * Tokens are as good as a password while they last, so the record is
-    written owner-only, and atomically: to a new file, then renamed into
-    place. A crash half-way never leaves a damaged record, and there's
-    never a moment when the file exists with looser permissions.
-
-  * The refresh token ROTATES: each refresh returns a new one and the old
-    one stops working. If two Wrens (two terminals) refreshed at once, one
-    would spend the token the other was about to use, and that one would be
-    signed out. So a refresh happens only while holding `chatgpt.lock`
-    (see `locked`), and re-reads the record once it has it.
-
-  * The record's `repr` leaves the tokens out, so an error message, a
-    traceback or a debugging print can't show them.
-
-Outside the repository by design: none of this can be committed by
-accident. Wren's sandbox also stops commands reading this folder
-(tools/sandbox.py), since whatever a command prints goes to the model.
+The sign-in is one macOS Keychain item, or an owner-only chatgpt.json on
+other platforms. ~/.wren/auth/ holds the host ID and the cross-process locks.
+Refresh re-reads and replaces the entire record under chatgpt.lock so only
+one process spends a rotating refresh token. The record's repr omits tokens.
 """
 
 from __future__ import annotations
@@ -35,10 +14,14 @@ import os
 import tempfile
 import uuid
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from sys import platform
+from threading import local
+
+from wren.auth.keychain import SERVICE, Keychain, KeychainError
 
 PLAN_SCOPE = "chatgpt.tokens.use.direct"
 
@@ -114,24 +97,75 @@ class CredentialStore:
         self.path = self.root / "chatgpt.json"
         self._host_path = self.root / "host.json"
         self._lock_path = self.root / "chatgpt.lock"
+        self._uses_keychain = platform == "darwin"
+        self._transaction = local()
+
+    @property
+    def location(self) -> str:
+        if self._uses_keychain:
+            return f'macOS Keychain ("{SERVICE}", account {self.root.resolve()})'
+        return str(self.path)
 
     def load(self) -> Credentials | None:
+        if not self._uses_keychain:
+            return self._load_file()
+        try:
+            with self._keychain_transaction() as keychain:
+                record = keychain.read()
+                if record is None:
+                    legacy = self._load_file()
+                    if legacy is None:
+                        return None
+                    keychain.write(json.dumps(legacy.to_dict()).encode())
+                    credentials = legacy
+                else:
+                    credentials = self._decode(record, self.location)
+                self.path.unlink(missing_ok=True)
+                return credentials
+        except (KeychainError, OSError) as e:
+            raise CredentialsError(str(e)) from None
+
+    def _load_file(self) -> Credentials | None:
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
+        except UnicodeError:
+            raise CredentialsError(f"{self.path} isn't valid JSON") from None
         except OSError as e:
             raise CredentialsError(f"couldn't read {self.path}: {e}") from None
+        return self._decode(text, str(self.path))
+
+    @staticmethod
+    def _decode(text: str | bytes, location: str) -> Credentials:
         try:
             data = json.loads(text)
         except ValueError:
-            raise CredentialsError(f"{self.path} isn't valid JSON") from None
+            raise CredentialsError(f"{location} isn't valid JSON") from None
         if not isinstance(data, dict):
-            raise CredentialsError(f"{self.path} isn't a sign-in record")
+            raise CredentialsError(f"{location} isn't a sign-in record")
         return Credentials.from_dict(data)
 
     def save(self, credentials: Credentials) -> None:
-        self._write_private(self.path, credentials.to_dict())
+        try:
+            if self._uses_keychain:
+                with self._keychain_transaction() as keychain:
+                    keychain.write(json.dumps(credentials.to_dict()).encode())
+                    self.path.unlink(missing_ok=True)
+            else:
+                self._write_private(self.path, credentials.to_dict())
+        except (KeychainError, OSError) as e:
+            raise CredentialsError(str(e)) from None
+
+    @contextmanager
+    def _keychain_transaction(self) -> Generator[Keychain, None, None]:
+        transaction = (
+            nullcontext()
+            if getattr(self._transaction, "active", False)
+            else self.locked()
+        )
+        with transaction:
+            yield Keychain(str(self.root.resolve()))
 
     def host_id(self) -> str:
         with self._locked(self.root / "host.lock"):
@@ -150,7 +184,11 @@ class CredentialStore:
     @contextmanager
     def locked(self) -> Generator[None, None, None]:
         with self._locked(self._lock_path):
-            yield
+            self._transaction.active = True
+            try:
+                yield
+            finally:
+                self._transaction.active = False
 
     @contextmanager
     # D153: not re-entrant: taking it again while holding it waits for ever.

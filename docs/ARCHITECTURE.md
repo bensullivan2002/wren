@@ -17,7 +17,7 @@ flowchart LR
     provider -.->|stream events| agent
     provider --- anthropic["AnthropicProvider"] --> api[("Claude API")]
     provider --- openai["OpenAIProvider"] --> oai[("OpenAI API")]
-    openai -.->|"--auth chatgpt: a token per request"| auth["<b>ChatGPT sign-in</b><br/>auth/<br/><i>~/.wren/auth, owner-only</i>"]
+    openai -.->|"--auth chatgpt: a token per request"| auth["<b>ChatGPT sign-in</b><br/>auth/<br/><i>macOS Keychain or owner-only file</i>"]
     auth -->|"sign in, refresh, revoke"| oaiauth[("auth.openai.com")]
     provider --- fake["FakeProvider<br/>(tests, offline demo)"]
     agent -->|"run(name, args)"| registry["<b>ToolRegistry</b><br/>tools/registry.py"]
@@ -50,7 +50,7 @@ Solid arrows are calls; dotted arrows are what comes back, or a callback. One fr
 | **Provider** | `providers/` | Translate to a vendor's API and back; stream the reply; ask for caching; report token use; list its models; know their prices; say who pays | The vendor SDK, the message types |
 | **Plan route** | `providers/openai_plan.py` | The rules for OpenAI requests paid from a ChatGPT plan: the request's shape, reading the stream to `response.completed`, the account's model list, error advice | The OpenAI SDK, `openai.py`'s translation |
 | **ChatGPT sign-in** | `auth/chatgpt.py`, `auth/callback.py` | OAuth with PKCE: the browser sign-in and its loopback callback, checking the ID token and scopes, refreshing (one at a time), signing out | PyJWT, the standard library, `auth/store.py` |
-| **Credential store** | `auth/store.py` | Keep the sign-in and host ID in `~/.wren/auth/`: owner-only, atomic writes, a lock for refreshing | Nothing of Wren's |
+| **Credential store** | `auth/store.py` | Keep the sign-in in macOS Keychain or an owner-only file, with the host ID and refresh lock in `~/.wren/auth/` | `auth/keychain.py` |
 | **Sign-in commands** | `auth/cli.py` | `wren login`, `wren logout`, `wren auth-status`: run the above and print what happened | The sign-in and the store |
 | **Tool registry** | `tools/registry.py` | Look up tools, check arguments, get permission, run, turn failures into error results, cap output | The `Tool` interface, `Permissions` |
 | **Tool base** | `tools/base.py` | What a tool is; turn an `Input` model into a schema and into checked arguments | Pydantic |
@@ -155,7 +155,7 @@ Each provider stores its own reasoning as a `ReasoningBlock` tagged with its nam
 
 With `chatgpt`, `make_provider` builds a `ChatGPTSession` (`auth/chatgpt.py`), checks a sign-in with plan permission is saved (else raises `SignInRequired` or `PlanUsageDisabled`, which `cli.py` prints, and `/provider` reports), and gives it to `OpenAIProvider` as `plan`. That provider then has `client = None` and a `_plan_client` maker instead. For each request (and `models()`):
 
-1. `plan.access_token()` reads `~/.wren/auth/chatgpt.json`; if the token has under five minutes left, it takes `flock` on `chatgpt.lock`, re-reads, and refreshes only if still needed, saving every new value in one atomic write.
+1. `plan.access_token()` reads the sign-in through `CredentialStore`. If the token has under five minutes left, it takes `flock` on `chatgpt.lock`, re-reads, and refreshes only if still needed. It saves the refreshed tokens and expiry together in one Keychain update or atomic file replacement.
 2. `openai_plan.make_client(token)`: an SDK client with that token as its bearer key, the public `base_url`, and `max_retries=0`.
 3. `openai_plan.build_request`: `store: false`, `stream: true`, no `max_output_tokens`, tools inside one namespace (`wren`), and `namespace: "wren"` on tool calls in the history. Everything else is `openai.py`'s translation.
 4. `client.responses.create(**request)`, read by `openai_plan.read_stream`: text deltas pass through; each `response.output_item.done` item is kept by its index; `response.completed` or `response.incomplete` gives the final `Response`, whose empty `output` (as this route sends it, D131) is filled from those items. Output tokens with no readable item raise; `response.failed`, an `error` event, or a stream that ends without either raises `PlanRequestError`. SDK errors become `PlanRequestError` through `explain`, with advice for each documented code.
@@ -373,7 +373,7 @@ These are *invariants*: things the code guarantees, so the rest of the code can 
 27. **Paths are never pasted into the sandbox profile.** They're passed as parameters, so a folder's name can't change what the profile says. The one regular expression gets the project's path as a parameter too, already escaped.
 28. **Who pays never changes by itself.** The route is set at startup (`--auth`, `WREN_OPENAI_AUTH`) and carried by `agent.auth` through every provider switch. On the plan route the provider has no API-key client, and every failure stops the request: nothing retries it another way.
 29. **A plan-route reply counts only if the stream says it finished** (`response.completed`, or `response.incomplete` for a partial reply). A failure or a stream that just ends raises, and the turn is closed as for any error.
-30. **Tokens are never shown, logged or readable by a sandboxed command.** The record is owner-only and written atomically, tokens are left out of its `repr`, the callback server logs nothing, and `.wren/auth` is in the sandbox's `CREDENTIALS`.
+30. **Tokens are never shown, logged or readable by a sandboxed command.** The sandbox denies Keychain service access and includes `.wren/auth` in its `CREDENTIALS`. Tokens are left out of the record's `repr`, and the callback server logs nothing.
 31. **An ID token is believed only after its signature, issuer, audience, expiry and nonce are checked,** with the algorithm taken from OpenAI's key, never from the token. Plan usage needs the `chatgpt.tokens.use.direct` scope as granted, not as asked for.
 32. **Refreshing is one at a time, across processes,** and re-reads the record after taking the lock, so a rotated refresh token is never spent twice.
 33. **GitHub reads never grant shell permissions.** `github_read` constructs only fixed GitHub.com REST GETs, with validated identifiers, and executes an argument list. No model input can choose a method, host, endpoint, jq expression or command; GitHub writes remain under the existing shell permissions.
@@ -403,7 +403,6 @@ The code has no comments. Each module's docstring says why it exists; the reason
 | Step 11: hooks | Around `ToolRegistry.run` and at turn boundaries in `Agent` |
 | Later: more than one ChatGPT account (#22) | `CredentialStore`, keyed by issued client ID; an account picker; `finish_login`'s same-account check becomes a choice |
 | Later: retrying temporary plan-usage failures (#23) | `openai_plan.explain` already tells them apart; a bounded backoff around `_stream_on_plan` |
-| Later: the Keychain for the sign-in (#24) | `CredentialStore.load` and `save` |
 | Later: `/login` inside the app (#25) | `auth/chatgpt.sign_in`, on a worker, with `say` writing notes to the transcript |
 | Later: model display names (#26) | `Provider.models()` returning a label with each id; both pickers |
 | Later: signing in on a remote machine (#27) | A second host ID, and a way to move the credentials (OpenAI's "Self-hosted VMs" page) |

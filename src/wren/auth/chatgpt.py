@@ -370,8 +370,11 @@ def finish_login(
         saved_at=received_at.isoformat(),
         earliest_refresh_at=tokens.get("earliest_refresh_at"),
     )
-    with store.locked():
-        store.save(credentials)
+    try:
+        with store.locked():
+            store.save(credentials)
+    except CredentialsError as e:
+        raise SignInFailed(str(e)) from None
     return credentials
 
 
@@ -451,9 +454,7 @@ def sign_in(
     try:
         saved = store.load()
     except CredentialsError as e:
-        raise SignInFailed(
-            f"{e}. Move it out of the way, then run `wren login` again."
-        ) from None
+        raise SignInFailed(str(e)) from None
     host_id = store.host_id()
     with CallbackServer(port) as server:
         attempt = LoginAttempt(server.redirect_uri, host_id, saved)
@@ -495,7 +496,7 @@ class ChatGPTSession:
         try:
             saved = self.store.load()
         except CredentialsError as e:
-            raise SignInRequired(f"{e}. Run `wren login` to sign in again.") from None
+            raise SignInRequired(str(e)) from None
         if saved is None or not saved.signed_in:
             raise SignInRequired(NOT_SIGNED_IN)
         return saved
@@ -528,7 +529,7 @@ class ChatGPTSession:
 
     def _refresh(self, credentials: Credentials) -> Credentials:
         if not credentials.refresh_token:
-            self.store.save(credentials.signed_out())
+            self._save(credentials.signed_out())
             raise SignInRequired(
                 "Your ChatGPT sign-in has run out. Run `wren login` to sign in again."
             )
@@ -559,14 +560,14 @@ class ChatGPTSession:
                 saved_at=self.clock().isoformat(),
                 earliest_refresh_at=body.get("earliest_refresh_at"),
             )
-            self.store.save(renewed)
+            self._save(renewed)
             if not renewed.plan_usage_allowed:
                 raise PlanUsageDisabled(PLAN_NOT_ALLOWED)
             return renewed
 
         code = _error_code(body)
         if code in REFRESH_TOKEN_DEAD:
-            self.store.save(credentials.signed_out())
+            self._save(credentials.signed_out())
             raise SignInRequired(
                 f"Your ChatGPT sign-in has ended ({code}). "
                 "Run `wren login` to sign in again."
@@ -574,8 +575,8 @@ class ChatGPTSession:
         if code == "invalid_client":
             raise ChatGPTAuthError(
                 "OpenAI no longer recognises Wren's registration (invalid_client). "
-                "If you disconnected Wren in ChatGPT's settings, delete "
-                f"{self.store.path} and run `wren login` to register again."
+                "If you disconnected Wren in ChatGPT's settings, remove the saved sign-in "
+                f"from {self.store.location} and run `wren login` to register again."
             )
         if response.status >= 500 or response.status in (408, 429):
             raise AuthUnavailable(
@@ -599,8 +600,14 @@ class ChatGPTSession:
                 if saved.refresh_token
                 else (False, "there was no refresh token to revoke")
             )
-            self.store.save(saved.signed_out())
+            self._save(saved.signed_out())
             return SignOut(had_tokens=True, revoked=revoked, problem=problem)
+
+    def _save(self, credentials: Credentials) -> None:
+        try:
+            self.store.save(credentials)
+        except CredentialsError as e:
+            raise AuthUnavailable(str(e)) from None
 
     def _revoke(
         self, saved: Credentials, sleep: Callable[[float], None]

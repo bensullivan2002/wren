@@ -818,17 +818,18 @@ Subcommands of `wren`, like `codex login`. They print and exit; `wren` with no c
 *Why:* sign-in opens a browser and waits, which needs no screen of its own, and works the same with or without the full-screen app.
 *Not chosen, for now:* `/login` inside the app, as Claude Code does (more UI work: a follow-up).
 
-### D122. The sign-in is kept in `~/.wren/auth/`, owner-only, out of the sandbox's reach
+### D122. The ChatGPT sign-in is kept in macOS Keychain or an owner-only file
 *Step 10 · you (the place) · design (how)*
 
-`chatgpt.json` holds the record OpenAI's docs suggest (identity, issued client ID, host ID, tokens, granted scopes, when they arrived); `host.json` holds the host ID. The folder is `0700`; files are written `0600` from creation (`mkstemp`), then renamed into place, so a crash never leaves half a record. Tokens have `repr=False`. `.wren/auth` is added to the sandbox's `CREDENTIALS` (D103), so a sandboxed command can't print them to the model. Codex's credential files are never read or written.
-*Not chosen, for now:* the macOS Keychain (the `keyring` package; a follow-up). Keeping the tokens in Wren's process only (you'd sign in every time).
+On macOS ([#24](https://github.com/bensullivan2002/wren/issues/24)), a single Keychain item holds the registration, tokens and expiry. Wren uses Security.framework directly so tokens stay out of subprocess arguments and refresh updates the item in place. Under `chatgpt.lock`, the first read imports an existing `chatgpt.json` and removes it after the Keychain write succeeds. If interrupted after the write, the Keychain record takes precedence on the next read. Keychain errors are surfaced to the caller. The Keychain encrypts the record at rest and controls access by executable, which means scripts run by an already trusted Python interpreter can share its access outside the sandbox.
+
+Linux uses `chatgpt.json` in `~/.wren/auth/`. `host.json` holds the host ID on both platforms. The directory is `0700`, and JSON writes use a `0600` temporary file and an atomic rename. The sandbox denies access to `.wren/auth` (D103) and the Keychain service. Tokens have `repr=False`.
 
 ### D123. One ChatGPT account for now
 *Step 10 · you*
 
 Wren keeps one registration. Signing in again reuses it; signing in as a different account is refused, and nothing is replaced. The record is keyed by its issued client ID, so more accounts can be added later.
-*Cost:* to switch accounts, delete `~/.wren/auth/chatgpt.json` and sign in again. The old registration stays at OpenAI until you disconnect it in ChatGPT's settings.
+To switch accounts, run `wren logout`, remove the record shown by `wren auth-status`, and sign in again. The old registration stays at OpenAI until you disconnect it in ChatGPT's settings.
 
 ### D124. The sign-in's own requests use the standard library
 *Step 10 · design*

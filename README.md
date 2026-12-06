@@ -188,7 +188,8 @@ What to know:
 
 - **It's your plan's allowance, not a new one.** Requests count against the same limits as ChatGPT and any other app you've allowed. See and limit them at [chatgpt.com/settings/usage](https://chatgpt.com/settings/usage). Plan usage isn't priced per token, so the footer's cost shows it as unknown.
 - **Wren never switches who pays.** `--auth` is read once, at startup. If the plan can't be used (not signed in, the permission declined, a usage limit, a temporary fault), the request stops with an error that says why; it isn't retried with your API key, another provider or bought credits. To pay another way, start Wren with `--auth api-key`. Whatever your plan settings say about credits is up to them: Wren doesn't choose.
-- **Where it's kept.** `~/.wren/auth/`, readable only by you, and out of reach of commands Wren runs in its sandbox. Codex's sign-in files aren't touched.
+- **Where it's kept.** On macOS, Wren keeps the sign-in in a Keychain item named **Wren ChatGPT sign-in**. The next use of ChatGPT auth migrates an existing `~/.wren/auth/chatgpt.json` and removes the file after the Keychain write succeeds. The host ID and refresh lock stay in `~/.wren/auth/`. On Linux, Wren keeps using the owner-only JSON file.
+- **Switching accounts.** Run `wren logout`, then delete the item shown by `wren auth-status` in Keychain Access on macOS, or delete `~/.wren/auth/chatgpt.json` on Linux. Run `wren login` to register the new account.
 - **Limits of this first version** ([issue #19](https://github.com/bensullivan2002/wren/issues/19), a spike): one ChatGPT account (checked with a real one on 13 October 2026); a temporary failure isn't retried by itself; `--max-tokens` doesn't apply (this route refuses the setting); the browser must be on the same computer. Details in [journal 10](docs/journal/10-chatgpt-sign-in.md).
 
 ### Models
@@ -367,7 +368,8 @@ src/wren/
   auth/
     chatgpt.py      Sign in with ChatGPT: OAuth with PKCE, the ID token, refresh, sign-out
     callback.py     the one-request web server the browser returns to
-    store.py        where the sign-in is kept (~/.wren/auth/, owner-only)
+    store.py        sign-in storage, migration and cross-process refresh lock
+    keychain.py     macOS Keychain access through Security.framework
     cli.py          wren login, wren logout, wren auth-status
   tools/
     base.py         the Tool interface; Pydantic inputs -> schema and checked arguments

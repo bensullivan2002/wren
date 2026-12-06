@@ -395,6 +395,7 @@ def test_the_route_comes_from_the_flag_or_the_environment_and_defaults_to_the_ke
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("wren.auth.store.platform", "linux")
     return tmp_path
 
 

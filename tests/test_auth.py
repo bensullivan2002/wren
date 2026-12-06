@@ -43,7 +43,8 @@ from wren.auth.chatgpt import (
     challenge_for,
     finish_login,
 )
-from wren.auth.store import Credentials, CredentialStore
+from wren.auth.keychain import KeychainError
+from wren.auth.store import Credentials, CredentialsError, CredentialStore
 
 CLIENT = "oaiapp_wren_test"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
@@ -61,8 +62,28 @@ def key():
 
 
 @pytest.fixture
-def store(tmp_path):
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr("wren.auth.store.platform", "linux")
     return CredentialStore(tmp_path / "auth")
+
+
+@pytest.fixture
+def keychain_store(store, monkeypatch):
+    records = {}
+
+    class FakeKeychain:
+        def __init__(self, account):
+            self.account = account
+
+        def read(self):
+            return records.get(self.account)
+
+        def write(self, record):
+            records[self.account] = record
+
+    monkeypatch.setattr("wren.auth.store.platform", "darwin")
+    monkeypatch.setattr("wren.auth.store.Keychain", FakeKeychain)
+    return CredentialStore(store.root), FakeKeychain
 
 
 def id_token(key, kid="k1", algorithm="RS256", **claims):
@@ -500,7 +521,10 @@ def test_a_temporary_failure_keeps_the_sign_in(key, store, failure):
     assert store.load() == before
 
 
-def test_concurrent_refreshes_spend_the_refresh_token_once(key, store):
+@pytest.mark.parametrize("backend", ["store", "keychain_store"])
+def test_concurrent_refreshes_spend_the_refresh_token_once(key, backend, request):
+    configured = request.getfixturevalue(backend)
+    store = configured[0] if backend == "keychain_store" else configured
     saved(store)
     renewed = HttpResponse(
         200, {"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600}
@@ -510,7 +534,10 @@ def test_concurrent_refreshes_spend_the_refresh_token_once(key, store):
     got = []
 
     def use():
-        got.append(ChatGPTSession(store, http=http, clock=clock).access_token())
+        separate_store = CredentialStore(store.root)
+        got.append(
+            ChatGPTSession(separate_store, http=http, clock=clock).access_token()
+        )
 
     threads = [threading.Thread(target=use) for _ in range(5)]
     for thread in threads:
@@ -518,6 +545,53 @@ def test_concurrent_refreshes_spend_the_refresh_token_once(key, store):
     for thread in threads:
         thread.join()
     assert len(http.posts) == 1 and got == ["at-2"] * 5
+
+
+def test_macos_migrates_the_legacy_record_and_keeps_the_host_id(store, keychain_store):
+    mac_store, _ = keychain_store
+    original = saved(store)
+    host = store.host_id()
+    assert mac_store.load() == original
+    assert mac_store.host_id() == host
+    assert not store.path.exists()
+    assert CredentialStore(store.root).load() == original
+
+
+def test_macos_migration_retries_after_keychain_denies_a_write(
+    store, keychain_store, monkeypatch
+):
+    mac_store, fake = keychain_store
+    original = saved(store)
+
+    def denied(self, record):
+        raise KeychainError("Keychain locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fake, "write", denied)
+        with pytest.raises(CredentialsError, match="Keychain locked"):
+            mac_store.load()
+    assert store.load() == original
+    assert mac_store.load() == original
+    assert not store.path.exists()
+
+
+def test_macos_keychain_record_wins_if_legacy_cleanup_was_interrupted(
+    store, keychain_store
+):
+    mac_store, _ = keychain_store
+    current = saved(mac_store, access_token="new-access", refresh_token="new-refresh")
+    saved(store)
+    assert mac_store.load() == current
+    assert not store.path.exists()
+
+
+def test_macos_logout_clears_tokens_and_keeps_the_registration(key, keychain_store):
+    store, _ = keychain_store
+    original = saved(store)
+    http = FakeHttp(key, revocations=[HttpResponse(200, None)])
+    assert ChatGPTSession(store, http=http).sign_out().revoked
+    assert store.load() == original.signed_out()
+    assert not store.path.exists()
 
 
 def test_signing_out_ends_the_session_then_forgets_the_tokens(key, store):
