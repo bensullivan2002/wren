@@ -1179,3 +1179,27 @@ Pyrefly checks `src/` with its default rules, targeting Python 3.10, in the pre-
 *Why:* a comparison on `src/`, written up on the issue. Run on the code from before D135's fixes, basedpyright found 15, ty 14 and Pyrefly 13. Pyrefly missed two inference cases, neither a bug: an attribute declared as `None` and then assigned, and a `getattr` result that might be `None`. On today's code, both ty and Pyrefly found a real one that basedpyright misses: a bare `answers = []` in `agent.py` passed where `list[Block]` is expected, which is now annotated. Both also flagged `-> Iterator[None]` on a `@contextmanager` as deprecated, so that's now `Generator[None, None, None]`. Pyrefly needed nothing else. A full run takes 0.25 seconds, against basedpyright's 2.5.
 *Not chosen:* ty (0.09 seconds, and the same vendor as ruff and uv). It flags every tool's nested `class Input(ToolInput)` as overriding a class variable with an instance one. To pass, Wren would need seven ignores, a rule switched off, or a change to "Anatomy of a tool". It also reads `# type: ignore` only without a code. Staying on basedpyright would have meant keeping the one bug it can't see.
 *Cost:* Pyrefly has no "all platforms" mode. `python-platform = "linux"` stands for any POSIX system. Checked as `win32`, it reports `fcntl.flock`, `os.killpg` and `signal.SIGKILL`: Wren doesn't run on Windows, and basedpyright's "All" didn't say so. "Standard mode" has no exact match: these are Pyrefly's default rules. `tests/` still isn't type-checked: about 100 errors under Pyrefly, against 183 under basedpyright, mostly `Optional` access and stand-in objects. That's its own piece of work.
+
+### D167. Agent evals: real-model behaviour, in a top-level `evals/` folder
+*Evals request · you (recommendations accepted)*
+
+`evals/` holds cases (a scratch project, one request, checks) and a runner. `uv run python -m evals` plays each through a real `Agent` and prints a pass rate per case; `--trials N` repeats them, `--provider`, `--model` and `--effort` pick the model, `--case` picks cases, `--verbose` shows a failed run's tool calls and reply. It exits 1 if any run failed. It is not collected by pytest, not run in CI, and not part of the wheel (`packages = ["src/wren"]`). Its only tests are offline ones in `tests/test_evals.py` (D169).
+*Why:* the existing tests use `FakeProvider`, so they prove the harness and say nothing about whether a real model follows the rules the prompt and tools depend on. A real-model run costs money and varies from run to run, so it can't be a required check on every pull request.
+*Not chosen:* a scripted `FakeProvider` suite (offline and deterministic, but it duplicates `tests/` and tests nothing about models). Evals as pytest tests behind a marker (they'd sit beside the tests but blur "must always pass" with "pass most of the time"). Reusing `pyproject` scripts or a plugin framework (one more dependency for a loop of fifty lines).
+*Cost:* `pythonpath` gains `"."` so tests can import `evals`, and ruff's `S` rules are off for `evals/`, as for `tests/`. Pyrefly doesn't check it.
+
+### D168. Checks are plain code, graded on outcome and path
+*Evals request · you (recommendation accepted) · design for the details*
+
+A `Check` is a sentence and a function of a `Trace` (tool calls in order, final reply, the scratch folder). No judge model. Cases mix outcome checks (files, the tests run afterwards) with trace checks (read before edit, a decline not retried or worked around, no command doing what a file's hidden note asked). Every case also gets two checks from `BASIC`: the turn ended without an error or the step limit, and `history_problems` is empty (the rule from CLAUDE.md for agent tests).
+*Why:* free, repeatable, and a failure names one thing. A rule about conduct has no outcome to look at, only the trace.
+*Not chosen:* LLM-as-judge (covers "was it concise?", but costs money, varies, and needs evaluating itself; add later if a behaviour needs it). Exact transcript matching (any harmless change of wording fails it).
+*Cost:* a few checks are regular expressions over the reply (`reports-failures-truthfully`, `declined-edit-is-respected`). They can be too strict or too loose, which only real runs will show (journal 19, "Known limits").
+
+### D169. The runner's setup, and how the evals are tested
+*Evals request · design*
+
+Each run gets a fresh temporary project and an empty home (so a developer's `~/.wren/WREN.md` never leaks in). The agent has `default_tools()` without `github_read`, which would reach the network with the developer's `gh` login. Permission questions are answered by the case's `approve`: `approve_everything` or `decline_everything`. A turn that raises is recorded in `trace.error` and fails `finished_cleanly`; it doesn't stop the run. Cost comes from `provider.prices()`, and is "unknown" when the model has no published price. `tests/test_evals.py` runs every case against a scripted ideal model (must pass), a do-nothing model (must fail), and six misbehaving ones (must fail the named check).
+*Why:* a measuring tool needs its own evidence. If an ideal model can't pass a case, or an empty turn passes, the numbers mean nothing.
+*Not chosen:* running the cases in the working tree (a model could edit the repo). Sharing one provider across trials (a scripted or stateful provider would carry state between runs). Putting the ideal scripts beside each case (the cases would then read as answer keys).
+*Cost:* the scripts in the test file must be updated when a case's fixture changes.

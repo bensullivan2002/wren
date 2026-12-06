@@ -319,6 +319,26 @@ The executable is found on PATH and resolved; an executable in the project or te
 
 **Environment.** A server gets the variables in its `env` entry (after `${NAME}` expansion) plus the SDK's short default list (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER` on macOS and Linux). Wren's API keys reach a server only if you put them in its `env`.
 
+## Evals
+
+`evals/` is outside the package: it drives Wren from the outside, the way a front end does, and nothing in `src/wren/` knows it exists (D167).
+
+```
+Case (files, prompt, approve, checks)
+   │  run_case: scratch folder + empty home, then
+   ▼
+Agent(real provider, build_system_prompt, default_tools() minus github_read,
+      Permissions(ask=case.approve))
+   │  run_turn events: ToolFinished -> ToolCall, TurnFinished -> steps
+   ▼
+Trace (calls in order, reply, usage, error, history_problems, the folder)
+   │  each Check.passes(trace)
+   ▼
+Result (outcomes, cost, seconds)  ->  report.trial_line / report.summary
+```
+
+The system prompt, tools and permission checks are Wren's own; only the person is replaced, by `case.approve`. A check reads the trace and the scratch folder and decides yes or no; it never calls the model. Grading happens before the folder is deleted. `tests/test_evals.py` is the evidence the evals work: an ideal scripted model passes every case, a do-nothing one fails every case, and six badly behaved ones fail the check named for their mistake (D169).
+
 ## Rules that always hold
 
 These are *invariants*: things the code guarantees, so the rest of the code can rely on them.
@@ -361,6 +381,7 @@ These are *invariants*: things the code guarantees, so the rest of the code can 
 35. **The set of tools is fixed for the session.** MCP servers are started and listed before the first prompt; a server that adds tools later isn't listened to, and one that stops leaves its tools in the list, failing with a message.
 36. **Wren stops every MCP server it started.** When the front end returns, normally or with an error, `McpServers.close` stops each process. (If Wren itself is killed, a server's stdin closes, and the spec says a server should exit then; Wren can't enforce that.)
 37. **Nothing an MCP server prints reaches the terminal.** Its stderr, and the SDK's logging, go to log files under `~/.wren/logs/`.
+38. **An eval never touches the repository or the developer's own settings.** Every run uses a fresh temporary project and an empty home, and leaves out `github_read`. A case that can't be passed, or that an empty turn passes, fails `tests/test_evals.py`.
 
 ## Static checks
 
@@ -387,6 +408,9 @@ The code has no comments. Each module's docstring says why it exists; the reason
 | Later: model display names (#26) | `Provider.models()` returning a label with each id; both pickers |
 | Later: signing in on a remote machine (#27) | A second host ID, and a way to move the credentials (OpenAI's "Self-hosted VMs" page) |
 | Later: cost and `--max-tokens` on the plan route (#28) | `footer._spending` and `/usage`, told by the provider that its calls aren't priced in money |
+| Later: a judge model for fuzzy behaviour | A new kind of `Check` in `evals/checks.py` that calls a provider; keep it out of `BASIC` |
+| Later: scheduled eval runs, and a baseline per model | A workflow calling `python -m evals --trials N`, with the summary stored and compared |
+| Later: multi-turn eval cases | `Case.prompt` becoming a list, driven by `runner.drive` through one `Agent` |
 | Later: saved permission rules | Loaded into `Permissions.always` at startup |
 | Later: a sandbox on Linux | `sandbox.available()` and `sandbox.command()`, with bubblewrap or Landlock |
 | Later: a reviewer for commands outside the sandbox | `Permissions.allows`, before it asks you |
