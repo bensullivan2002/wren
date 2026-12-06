@@ -30,7 +30,6 @@ def harness(tmp_path, monkeypatch):
     calls = []
     answers = []
     prompts = []
-    # A trusted executable outside the throwaway project. No real CLI is run.
     executable = str(Path(sys.executable).resolve())
     monkeypatch.setattr(github.shutil, "which", lambda name: executable)
     monkeypatch.setattr(github, "temp_dirs", list)
@@ -134,7 +133,7 @@ def test_every_operation_builds_only_fixed_get_requests(
         harness[2].append((SHA + "\n", 0, None))
     result = read(harness, operation, **kwargs)
     assert not result.is_error, result.content
-    assert len(harness[1]) == len(endpoints)  # no automatic/unbounded pagination
+    assert len(harness[1]) == len(endpoints)
     for (command, *_), endpoint in zip(harness[1], endpoints, strict=True):
         expected = [
             harness[4],
@@ -214,7 +213,6 @@ def test_invalid_requests_fail_before_any_execution_or_prompt(harness, kwargs):
 
 @pytest.mark.parametrize("repo", ["Owner/Repo", "owner/a.b-c_d", "owner/.github"])
 def test_valid_repository_names(harness, repo):
-    # A leading dot is a valid GitHub repository name (e.g. an org's .github).
     assert not read(harness, repo=repo).is_error
 
 
@@ -237,7 +235,7 @@ def test_debug_logging_is_disabled_without_changing_parent_environment(
     assert not read(harness).is_error
     env = harness[1][0][3]
     assert "GH_DEBUG" not in env and "GH_FORCE_TTY" not in env
-    assert env["GH_TOKEN"] == "test-token"  # gh still authenticates, never print this
+    assert env["GH_TOKEN"] == "test-token"
     assert "test-token" not in read(harness).content
     assert os.environ["GH_DEBUG"] == "api"
 
@@ -340,7 +338,6 @@ def test_github_writes_keep_existing_shell_approval(
 ):
     monkeypatch.setattr(sandbox, "available", lambda: has_sandbox)
     harness[0].permissions.auto = auto
-    # A declined write must never reach the shell runner either.
     monkeypatch.setattr(
         shell, "_run", lambda *a, **kw: pytest.fail("declined shell ran")
     )
@@ -389,7 +386,6 @@ def test_agent_round_trip_keeps_history_valid(harness):
 
 
 def test_argument_runner_does_not_use_shell_and_passes_environment(tmp_path):
-    # Real subprocess, but no GitHub CLI, network or authentication.
     output, code, stopped = shell._run(
         [
             sys.executable,

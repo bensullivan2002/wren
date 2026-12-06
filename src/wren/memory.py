@@ -29,12 +29,10 @@ from pathlib import Path
 
 from wren.tools.files import read_text, write_text
 
-PROJECT_NAMES = ("WREN.md", "AGENTS.md")  # per folder: the first that exists is used
-PERSONAL_FILE = Path(".wren") / "WREN.md"  # under the home directory
+PROJECT_NAMES = ("WREN.md", "AGENTS.md")
+PERSONAL_FILE = Path(".wren") / "WREN.md"
 MEMORY_NAME = "MEMORY.md"
 
-# Each file is re-sent with every request. 20,000 characters is roughly
-# 5,000 tokens: generous for instructions or notes, costly if much larger.
 MAX_FILE_CHARS = 20_000
 
 STEERING_HEADER = """\
@@ -60,7 +58,7 @@ tools' permission checks still apply, whatever a file says."""
 class MemoryFile:
     path: Path
     text: str
-    personal: bool  # from the home directory, not the project
+    personal: bool
     truncated: bool = False
 
     @property
@@ -73,20 +71,17 @@ class Memory:
         self.cwd = cwd.resolve()
         self.home = (home if home is not None else Path.home()).resolve()
         self.steering_files: list[MemoryFile] = []
-        self.files: list[MemoryFile] = []  # remembered context only
+        self.files: list[MemoryFile] = []
         self.load()
 
-    # --- Reading ----------------------------------------------------------------
-
     def load(self) -> None:
-        """Read both kinds from disk, most general first within each kind."""
         folders = self._project_folders()
         steering = [(self.home / PERSONAL_FILE, True)]
         for folder in folders:
             for name in PROJECT_NAMES:
                 if (folder / name).is_file():
                     steering.append((folder / name, False))
-                    break  # WREN.md shadows AGENTS.md, but never MEMORY.md
+                    break
         self.steering_files = []
         for path, personal in steering:
             file = _read(path, personal)
@@ -99,22 +94,13 @@ class Memory:
                 self.files.append(file)
 
     def _project_folders(self) -> list[Path]:
-        """The working directory, and the folders above it as far as the
-        root of its git repository.
-
-        We stop at the repository's root on purpose. "Every folder up to /"
-        would pick up a stray file in a shared parent such as /tmp, written
-        by who knows whom. The repository is a boundary you chose.
-        Outside any repository, only the working directory counts.
-        """
         folders = [self.cwd, *self.cwd.parents]
         for depth, folder in enumerate(folders):
-            if (folder / ".git").exists():  # a folder, or a file in a git worktree
+            if (folder / ".git").exists():
                 return list(reversed(folders[: depth + 1]))
         return [self.cwd]
 
     def render(self) -> str:
-        """Separate steering and memory sections (empty if neither is loaded)."""
         return "\n\n".join(
             section
             for section in (
@@ -137,7 +123,6 @@ class Memory:
         return "\n".join(parts)
 
     def shown(self, path: Path) -> str:
-        """A path as we show it: relative to the working directory or ~ where possible."""
         if path.is_relative_to(self.cwd):
             return path.relative_to(self.cwd).as_posix()
         if path.is_relative_to(self.home):
@@ -145,7 +130,6 @@ class Memory:
         return str(path)
 
     def announcements(self) -> list[str]:
-        """Shared startup wording for both front ends."""
         lines = []
         for label, files in (("Steering", self.steering_files), ("Memory", self.files)):
             if files:
@@ -154,7 +138,6 @@ class Memory:
         return lines
 
     def describe(self) -> str:
-        """What /memory shows: the snapshot loaded into this conversation."""
         lines = ["Loaded into this conversation's system prompt, most general first:"]
         for label, files in (("Steering", self.steering_files), ("Memory", self.files)):
             lines += ["", f"{label}:"]
@@ -178,15 +161,8 @@ class Memory:
         ]
         return "\n".join(lines)
 
-    # --- Writing ----------------------------------------------------------------
-
     def remember(self, note: str) -> Path:
-        """Append to working-directory MEMORY.md, creating it if missing.
-
-        Never write steering or an ancestor's memory, even if it is loaded.
-        The loaded snapshot stays unchanged until the next conversation.
-        """
-        note = " ".join(note.split())  # one line, whatever was typed
+        note = " ".join(note.split())
         target = self.cwd / MEMORY_NAME
         if target.exists():
             text, newline = read_text(target, self.shown(target))
@@ -203,7 +179,7 @@ def _read(path: Path, personal: bool) -> MemoryFile | None:
         if not path.is_file():
             return None
         text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:  # unreadable: carry on without it
+    except OSError:
         return None
     if not text.strip():
         return None

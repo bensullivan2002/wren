@@ -45,8 +45,6 @@ def login(
     http: Http | None = None,
     open_browser: Callable[[str], bool] = webbrowser.open,
 ) -> int:
-    # sys.stdout looked up now, not when the module loaded, so whatever
-    # stdout is at the time (a pipe, a test's capture) gets the output.
     out = out or sys.stdout
     store = store if store is not None else CredentialStore()
 
@@ -62,7 +60,7 @@ def login(
         )
     except KeyboardInterrupt:
         say("\nSigning in was cancelled. Nothing was saved.")
-        return 130  # the usual exit status after Ctrl-C
+        return 130
     except ChatGPTAuthError as e:
         say(f"wren: {e}")
         return 1
@@ -112,8 +110,6 @@ def status(
     store: CredentialStore | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> int:
-    """What's saved, read from disk. Nothing is sent: OpenAI's own view is
-    checked by the next request."""
     out = out or sys.stdout
     store = store if store is not None else CredentialStore()
     try:

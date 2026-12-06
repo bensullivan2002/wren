@@ -32,7 +32,6 @@ class UserDefaults:
         )
 
     def get(self, provider: str) -> tuple[str, str | None] | None:
-        """(model, effort) saved for this provider, or None if nothing is saved."""
         defaults = self._read().get("defaults")
         entry = defaults.get(provider) if isinstance(defaults, dict) else None
         if (
@@ -45,15 +44,12 @@ class UserDefaults:
         return entry["model"], effort if isinstance(effort, str) and effort else None
 
     def save(self, provider: str, model: str, effort: str | None) -> None:
-        """Make (model, effort) this provider's default. Raises OSError if it can't be written."""
         data = self._read()
         defaults = data.get("defaults")
         if not isinstance(defaults, dict):
             defaults = data["defaults"] = {}
         defaults[provider] = {"model": model, "effort": effort}
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        # Written to a side file and renamed into place, so a crash half-way
-        # through never leaves a broken settings file behind.
         temporary = self.path.with_name(self.path.name + ".tmp")
         temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         os.replace(temporary, self.path)

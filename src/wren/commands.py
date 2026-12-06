@@ -58,21 +58,17 @@ COMMANDS = """\
 
 @dataclass
 class CommandResult:
-    text: str = ""  # what to show
+    text: str = ""
     is_error: bool = False
-    quit: bool = False  # the front end should exit
-    compact: bool = False  # the front end should run agent.compact() (a model call, so it takes a while)
-    # Shown for reference, not part of the conversation: a front end with
-    # somewhere better than the transcript to put it should use that.
+    quit: bool = False
+    compact: bool = False
     panel: bool = False
-    pick_provider: bool = (
-        False  # the front end should offer the providers to choose from
-    )
-    pick_model: bool = False  # ...or the provider's models
-    pick_effort: bool = False  # ...or the effort levels the current model takes
-    pick_session: bool = False  # ...or this folder's saved sessions
-    resumed: bool = False  # the conversation was swapped for a saved one; redraw it
-    cleared: bool = False  # the conversation was reset; a front end with a transcript should empty it
+    pick_provider: bool = False
+    pick_model: bool = False
+    pick_effort: bool = False
+    pick_session: bool = False
+    resumed: bool = False
+    cleared: bool = False
 
 
 def run_command(
@@ -83,10 +79,6 @@ def run_command(
     sessions: SessionStore | None = None,
     defaults: UserDefaults | None = None,
 ) -> CommandResult:
-    """Run one slash command. `keys_help` is the front end's own note about
-    its keys (Ctrl-C, Escape...), added to the end of /help. `defaults` is
-    where the user's saved defaults are read from (never written here: only
-    a picker's Enter saves one)."""
     name, *args = line.split()
     name = name.lower()
 
@@ -189,9 +181,6 @@ _MCP_EXAMPLE = """\
 
 
 def _mcp(agent: Agent) -> str:
-    """The MCP servers: what was configured, what started, and what each
-    offers. Every line says where its facts come from (D146): the config
-    file, the server's own report, or what Wren did."""
     servers = agent.tools.mcp
     path = mcp_config.default_path()
     if servers is None:
@@ -244,28 +233,21 @@ def _mcp(agent: Agent) -> str:
     return "\n".join(lines)
 
 
-# --- Models and sessions: used by the commands above, and by the pickers ------
-
-
 def missing_key(provider_name: str) -> str | None:
-    """The environment variable a provider needs and doesn't have, if any."""
     key = API_KEYS.get(provider_name)
     return key[0] if key is not None and not os.environ.get(key[0]) else None
 
 
 def on_plan(agent: Agent, provider_name: str) -> bool:
-    """Whether this run pays for that provider with a ChatGPT plan, not a key."""
     return provider_name == "openai" and agent.auth == CHATGPT
 
 
 def still_needed(agent: Agent, provider_name: str) -> str | None:
-    """What a provider still needs before this run can use it, in a few
-    words, or None if nothing."""
     if on_plan(agent, provider_name):
         from wren.auth.chatgpt import ChatGPTAuthError, ChatGPTSession
 
         try:
-            ChatGPTSession().check()  # reads the saved sign-in; sends nothing
+            ChatGPTSession().check()
         except ChatGPTAuthError:
             return "`wren login`, for ChatGPT plan usage"
         return None
@@ -276,7 +258,6 @@ def still_needed(agent: Agent, provider_name: str) -> str | None:
 def provider_choices(
     agent: Agent, user: UserDefaults | None = None
 ) -> list[tuple[str, str]]:
-    """Each provider, with a note on where it stands: (label, name)."""
     rows = []
     for name in PROVIDERS:
         needs = still_needed(agent, name) if name != agent.provider.name else None
@@ -297,13 +278,6 @@ def switch_provider(
     effort: str | None = None,
     user: UserDefaults | None = None,
 ) -> tuple[str, bool]:
-    """Move the conversation to another provider. Returns what to say, and
-    whether it worked. On any failure the current provider is kept.
-
-    With no `model` given, it goes back to the one this conversation last
-    used there, or else to the provider's default. When that is the default
-    model, it also gets the default effort, as it would at startup. A model
-    named by the caller (resuming a session) brings its own effort."""
     if name not in PROVIDERS:
         return f"no provider called {name}. There are: {', '.join(PROVIDERS)}", False
     if name == agent.provider.name:
@@ -320,8 +294,6 @@ def switch_provider(
         if model == default_model:
             effort = default_level
     try:
-        # Built the way this run started (agent.auth), so switching away
-        # and back can't change who pays.
         provider = make_provider(name, model, effort, auth=agent.auth)
     except Exception as e:  # noqa: BLE001 - the SDK refused to start, or you're not signed in
         return f"couldn't start {name}: {e}", False
@@ -335,14 +307,6 @@ def switch_provider(
 
 
 def remember_model(agent: Agent, user: UserDefaults | None) -> str:
-    """Save the model now in use as this provider's default, for every
-    future session. Called after the model was chosen with Enter.
-
-    What's saved is the model with the effort it now has. Choosing a new
-    model puts effort back to that model's own default (set_model), so that
-    is what's saved with it; choosing the model already in use leaves its
-    effort alone. Starting Wren later is not choosing a model, so it takes
-    the pair as saved."""
     if user is None:
         return ""
     provider = agent.provider
@@ -354,12 +318,6 @@ def remember_model(agent: Agent, user: UserDefaults | None) -> str:
 
 
 def remember_effort(agent: Agent, user: UserDefaults | None) -> str:
-    """Save the effort now in use as the default effort for this provider's
-    default model. Called after it was chosen with Enter.
-
-    An effort level belongs to a model, and a model chosen only for this
-    session (Space) isn't the default one, so there's nothing to attach
-    the level to: it stays in this session."""
     if user is None:
         return ""
     provider = agent.provider
@@ -401,8 +359,6 @@ def switch_effort(agent: Agent, effort: str | None) -> str:
 
 
 def effort_name(agent: Agent, explain: bool = False) -> str:
-    """The effort in use, in words. With `explain`, a default is spelled
-    out: what it is for this model, and how we know."""
     provider = agent.provider
     if provider.effort:
         return provider.effort
@@ -427,11 +383,6 @@ def default_effort(agent: Agent) -> str | None:
 
 
 def _effort_evidence(agent: Agent) -> list[str]:
-    """Keep the request record, response metadata and token counts separate.
-
-    OpenAI can return effort in the response; other providers may not.
-    Missing response metadata stays unknown, even when effort was sent.
-    """
     call = agent.last_call
     name = agent.provider.name
     if call is None:
@@ -457,8 +408,6 @@ def _effort_evidence(agent: Agent) -> list[str]:
 
 
 def effort_list(agent: Agent) -> tuple[list[str], str]:
-    """The effort levels the current model takes, or a note to show if it
-    takes none, or they couldn't be fetched."""
     try:
         levels = agent.provider.efforts()
     except Exception as e:  # noqa: BLE001 - no network, a bad key, a model the API doesn't know...
@@ -475,7 +424,6 @@ def effort_list(agent: Agent) -> tuple[list[str], str]:
 
 
 def model_list(agent: Agent) -> tuple[list[str], str]:
-    """The provider's models, and a problem to report if they couldn't be fetched."""
     try:
         return agent.provider.models(), ""
     except Exception as e:  # noqa: BLE001 - no network, a bad key...
@@ -486,15 +434,11 @@ def model_list(agent: Agent) -> tuple[list[str], str]:
 
 
 def resume_session(agent: Agent, sessions: SessionStore, session: SavedSession) -> str:
-    """Swap the conversation for a saved one, and carry on writing to its file."""
     if session.id == sessions.current_id:
         raise SessionError("that's the conversation you're in")
-    # Point the journal at that session's file first, so that anything
-    # `restore` adds to tidy up an unfinished turn is written there too.
     previous = sessions.path
     sessions.continue_in(session)
     try:
-        # Raises ValueError, keeping the old conversation, if it's unusable.
         agent.restore(session.messages, session.usage, session.context_tokens)
     except ValueError:
         sessions.path = previous
@@ -504,7 +448,6 @@ def resume_session(agent: Agent, sessions: SessionStore, session: SavedSession) 
     note = f"Resumed {session.id} ({ago(session.modified)}): {len(agent.messages)} messages."
     effort = f" at {session.effort} effort" if session.effort else ""
     if session.provider == provider.name and session.model:
-        # Carry on with the model and effort it was using.
         if (session.model, session.effort) != (provider.model, provider.effort):
             provider.model, provider.effort = session.model, session.effort
             sessions.provider, sessions.model, sessions.effort = (
@@ -514,7 +457,6 @@ def resume_session(agent: Agent, sessions: SessionStore, session: SavedSession) 
             )
             note += f" Using {session.model}{effort}, as it was."
     elif session.model:
-        # It was with a different provider. Go back to that one if we can.
         _, switched = switch_provider(
             agent, session.provider, session.model, session.effort
         )
@@ -526,7 +468,6 @@ def resume_session(agent: Agent, sessions: SessionStore, session: SavedSession) 
 
 
 def session_label(session: SavedSession) -> str:
-    # What it was about comes first: that's what you recognise it by.
     return f"{ago(session.modified):<14}  {session.title}   [{session.id}]"
 
 
@@ -565,11 +506,8 @@ def _usage(agent: Agent) -> str:
         f"Conversation now: {context_meter(agent)}",
         *_budget_explained(agent),
         "",
-        # Wren's record of how it sends requests, set when it started.
         f"Paid for by: {getattr(agent.provider, 'billing_note', '') or agent.provider.billing}",
         f"Model asked for: {agent.provider.model}",
-        # This line is the provider's word, not ours. If /model is really
-        # working, it changes after the next reply.
         f"Last reply came from: {agent.answered_by or '(no reply yet)'}  (as reported by {agent.provider.name})",
         "",
         f"Effort asked for: {effort_name(agent, explain=True)}",
@@ -579,18 +517,14 @@ def _usage(agent: Agent) -> str:
 
 
 def context_meter(agent: Agent) -> str:
-    """How big the conversation is, against the budget: "12,400 tokens, 8% of 150,000"."""
     size = f"{agent.context_tokens:,} tokens"
-    budget = (
-        agent.context_budget
-    )  # read once: a worker may look up the window meanwhile
+    budget = agent.context_budget
     if not budget:
         return size
     return f"{size}, {budget_used(agent, budget)} of the {budget:,} budget"
 
 
 def no_budget_reason(agent: Agent) -> str:
-    """Why there's no budget to measure the conversation against, in a few words."""
     if agent.context_cap == 0:
         return "compaction off"
     if agent.context_window:
@@ -601,9 +535,6 @@ def no_budget_reason(agent: Agent) -> str:
 
 
 def _budget_explained(agent: Agent) -> list[str]:
-    """For /usage: the model's window, where that number came from, and
-    how the budget follows from it."""
-    # Budget before window: a window found meanwhile can't then be missing below.
     budget, window, cap = agent.context_budget, agent.context_window, agent.context_cap
     source = getattr(agent.provider, "context_window_source", "")
     if window:
@@ -623,7 +554,6 @@ def _budget_explained(agent: Agent) -> list[str]:
     elif budget == cap:
         why = f"Compacts at: {budget:,} tokens, your --context-budget"
     else:
-        # A non-zero budget not supplied by the cap must come from the window.
         assert window is not None  # noqa: S101 - states the budget invariant
         margin = int(window * COMPACTION_MARGIN)
         why = (
@@ -634,9 +564,6 @@ def _budget_explained(agent: Agent) -> list[str]:
 
 
 def budget_used(agent: Agent, budget: int) -> str:
-    """How much of the context budget (non-zero, read once by the caller)
-    is used: "12%". A conversation that exists but rounds to nothing shows
-    "<1%", because "0%" reads as "empty" or "not working"."""
     percent = round(100 * agent.context_tokens / budget)
     return "<1%" if percent == 0 and agent.context_tokens else f"{percent}%"
 
@@ -666,17 +593,13 @@ def _github_rules(agent: Agent) -> str:
     return " Supported GitHub reads via github_read run without asking; GitHub writes keep the shell's approval rules."
 
 
-# Shared by /auto and /permissions. Sandboxed commands never ask (D117).
 _SANDBOX_IN_WORDS = (
     "commands in the sandbox (no network, writes only inside the project)"
 )
 
 
 def _auto_rules() -> str:
-    """What auto mode allows, in words. Shared by /auto and /permissions."""
-    protected = ", ".join(
-        name for name in PROTECTED if name != ".git"
-    )  # Wren never writes .git at all
+    protected = ", ".join(name for name in PROTECTED if name != ".git")
     if not sandbox_available():
         return (
             "Edits to files in this project go ahead without asking. There's no sandbox on this system, "
@@ -735,18 +658,7 @@ def _describe(message: Message) -> str:
     return "\n".join(parts)
 
 
-# --- Text both front ends show ------------------------------------------------
-
-
 def plain_call(call: ToolUseBlock) -> tuple[str, str]:
-    """A tool call as a person would say it: (headline, detail).
-
-    "Read src/app.py" is easier to follow at a glance than
-    read_file(path='src/app.py'), and for a shell command the difference is
-    larger still: the headline is the model's own sentence about what the
-    command is for, and the detail is the command. /history still shows
-    every call exactly as it was made.
-    """
     args = call.input if isinstance(call.input, dict) else {}
     path, pattern = args.get("path"), args.get("pattern")
     if call.name == "shell" and isinstance(args.get("command"), str):
@@ -772,18 +684,16 @@ def plain_call(call: ToolUseBlock) -> tuple[str, str]:
     if call.name == "edit_file" and path:
         return f"Edit {path}", ""
     if call.name.startswith("mcp__"):
-        # mcp__github__create_issue: the model's reason leads, as for the shell.
         server, _, tool = call.name.removeprefix("mcp__").partition("__")
         said = args.get("wren_reason")
         headline = shorten(" ".join(str(said).split()), 110) if said else f"Use {tool}"
         return headline, f"MCP: {tool} on {server}"
     if call.name == "write_file" and path:
         return f"Write {path}", ""
-    return format_call(call), ""  # a tool we have no words for: show the call itself
+    return format_call(call), ""
 
 
 def format_call(call: ToolUseBlock) -> str:
-    """A tool call written like a Python call: read_file(path='app.py')."""
     args = ", ".join(
         f"{key}={shorten(repr(value), 60)}" for key, value in call.input.items()
     )

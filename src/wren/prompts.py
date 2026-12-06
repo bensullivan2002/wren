@@ -44,12 +44,6 @@ paragraphs and plain lists read best; avoid large tables. When you mention
 code, give its location as path:line so the user can find it."""
 
 
-# --- Compaction -----------------------------------------------------------------
-# When a conversation gets long, Wren asks the model to write a summary of it
-# and carries on from the summary alone (see Agent.compact). The quality of
-# everything afterwards depends on this prompt: whatever it doesn't ask for
-# is forgotten. So it asks for the things a colleague taking over would need.
-
 COMPACT_PROMPT = """\
 This conversation is getting long, so it is about to be replaced by a summary. \
 Write that summary now. After this, you will have ONLY the summary to work from: \
@@ -78,9 +72,6 @@ What you were about to do, and anything still waiting on the user.
 Be specific and concrete. Keep exact names, paths, commands and error messages; \
 leave out pleasantries and the details of how you searched."""
 
-# What stands in the history where the old conversation was. It's phrased as
-# a note in the user's place, so that the summary (the assistant's reply to
-# it) reads naturally as what comes next.
 COMPACTED_NOTE = (
     "[The earlier part of this conversation was removed to save space. "
     "The assistant's own summary of it follows. Files may have changed since: "
@@ -102,6 +93,4 @@ def build_system_prompt(
             "</environment>",
         ]
     )
-    # Ordered from what changes least to what changes most. The cache
-    # matches from the front, so the stable text should come first.
     return "\n\n".join(part for part in (IDENTITY, memory, environment) if part)

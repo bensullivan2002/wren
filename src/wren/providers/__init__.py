@@ -11,10 +11,6 @@ PROVIDERS = ("anthropic", "openai", "fake")
 def make_provider(
     name: str, model: str, effort: str | None = None, auth: str = API_KEY
 ) -> Provider:
-    """`auth` is how OpenAI is paid for (config.AUTH_ROUTES); the other
-    providers have one way only, and ignore it."""
-    # Imports happen inside the branches so that, for example, the fake
-    # provider works even if a real provider's SDK has a problem.
     if name == "anthropic":
         from wren.providers.anthropic import AnthropicProvider
 
@@ -26,8 +22,6 @@ def make_provider(
             from wren.auth.chatgpt import ChatGPTSession
 
             plan = ChatGPTSession()
-            # Not signed in, or plan usage not allowed: say so now, with
-            # what to do, rather than on your first message.
             plan.check()
             return OpenAIProvider(model, effort=effort, plan=plan)
         return OpenAIProvider(model, effort=effort)

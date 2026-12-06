@@ -35,23 +35,14 @@ import openai
 
 from wren.messages import Message, TextDelta, ToolSpec
 
-BASE_URL = "https://api.openai.com/v1"  # the public API; never ChatGPT's own backend
+BASE_URL = "https://api.openai.com/v1"
 USAGE_SETTINGS_URL = "https://chatgpt.com/settings/usage"
-# This route takes function tools only inside a namespace. One namespace
-# holds them all: a tool call comes back as (namespace "wren", name
-# "read_file"), and must be sent back in the history the same way.
 NAMESPACE = "wren"
 NAMESPACE_DESCRIPTION = "Wren's tools, for working in the user's project."
 
 
 def make_client(access_token: str) -> openai.OpenAI:
-    """An SDK client for one request, carrying the access token.
-
-    The SDK sends `api_key` as "Authorization: Bearer ...", which is what
-    an OAuth access token needs. `base_url` is given, not taken from
-    OPENAI_BASE_URL, because this route works only on the public API. And
-    max_retries=0: the SDK would otherwise retry a 429 by itself, but a
-    usage limit here means stop."""
+    # D155: no retries: a 429 on this route is a usage limit, so stop.
     return openai.OpenAI(api_key=access_token, base_url=BASE_URL, max_retries=0)
 
 
@@ -68,18 +59,14 @@ def build_request(
     request: dict[str, Any] = {
         "model": model,
         "input": [
-            # A tool call in the history names its namespace, as it came.
             {**item, "namespace": NAMESPACE}
             if item.get("type") == "function_call"
             else item
             for item in to_input_items(messages)
         ],
-        # Both required on this route, for every request.
         "store": False,
         "stream": True,
         "include": ["reasoning.encrypted_content"],
-        # No max_output_tokens: this route refuses it. The model's own
-        # limit applies, and Wren's --max-tokens doesn't.
     }
     if system:
         request["instructions"] = system
@@ -98,35 +85,13 @@ def build_request(
 
 
 def read_stream(events: Any) -> Generator[TextDelta, None, Any]:
-    """Yield the reply's text as it arrives; return the finished Response.
-
-    A stream ends in exactly one of these, and only the first two are a
-    reply:
-
-        response.completed    finished
-        response.incomplete   stopped early (it says why): a partial reply
-        response.failed       failed: a usage limit can arrive this way,
-                              after text has already streamed
-        error                 failed
-        (nothing)             the connection ended part-way
-
-    The SDK raises some failures itself, as openai.APIError: see `explain`.
-
-    Where the reply's ITEMS come from (its text, tool calls and reasoning)
-    is the surprise on this route. Elsewhere, the final event carries them
-    all, in `response.output`. Here it carries the usage, but an EMPTY
-    output (checked on the live route, 13 October 2026): each item arrives
-    once, finished, in a `response.output_item.done` event as it completes.
-    So those are collected, by position, and used when the final event
-    has none. Missing that made every reply read as empty: text still
-    streamed, but tool calls were never seen, so they never ran.
-    """
     final = None
-    done: dict[int, Any] = {}  # output_index -> the finished item
+    done: dict[int, Any] = {}
     for event in events:
         kind = getattr(event, "type", None)
         if kind == "response.output_text.delta":
             yield TextDelta(event.delta)
+        # D131: this route's final event has an empty output, so items are collected here.
         elif kind == "response.output_item.done":
             done[event.output_index] = event.item
         elif kind in ("response.completed", "response.incomplete"):
@@ -153,9 +118,6 @@ def read_stream(events: Any) -> Generator[TextDelta, None, Any]:
     usage = getattr(final, "usage", None)
     output_tokens = getattr(usage, "output_tokens", 0)
     if not getattr(final, "output", None) and output_tokens:
-        # The model wrote something, and none of it reached us in a form
-        # Wren reads. Say so, rather than carry on as if it said nothing:
-        # a silent empty reply is how the bug above went unnoticed.
         raise PlanRequestError(
             f"OpenAI says the model wrote a reply ({output_tokens} tokens), but none of "
             "it arrived in a form Wren reads. Nothing was retried. This is a bug in Wren: "
@@ -165,13 +127,8 @@ def read_stream(events: Any) -> Generator[TextDelta, None, Any]:
 
 
 def list_models(client: Any) -> list[str]:
-    """The models your ChatGPT account may use, in OpenAI's order.
-
-    This route's model list isn't the usual one. Each entry has a `slug`
-    (what to send as `model`) and a `visibility`; only "list" ones are
-    meant to be offered."""
     try:
-        data = client.get("/models", cast_to=object)  # the JSON, as it came
+        data = client.get("/models", cast_to=object)
     except openai.APIError as e:
         raise explain(e) from e
     models = data.get("models") if isinstance(data, dict) else None
@@ -189,11 +146,6 @@ def list_models(client: Any) -> list[str]:
     ]
 
 
-# --- When it goes wrong ------------------------------------------------------------
-
-# What each documented error code means, in words, and what to do. From
-# OpenAI's "Errors and recovery" page, checked 13 October 2026. Not a full
-# list: anything else is shown with OpenAI's own message.
 ADVICE = {
     "subscription_sharing_user_not_eligible": (
         "Your ChatGPT account or workspace can't use its plan in other apps. "
@@ -233,8 +185,6 @@ ADVICE = {
     ),
 }
 
-# Before a request is even admitted, the route can refuse it with only a
-# status and a {"detail": "..."} body: no code. What those statuses mean.
 ADMISSION_ADVICE = {
     401: (
         "ChatGPT didn't accept your sign-in for plan usage. "
@@ -254,10 +204,6 @@ NO_FALLBACK = "Wren didn't switch to an API key or anything else: the request st
 
 
 class PlanRequestError(Exception):
-    """A request on the ChatGPT plan route failed, and stopped. The first
-    line says what happened, for the conversation's error note; the second
-    gives OpenAI's own facts, for looking it up."""
-
     def __init__(
         self,
         advice: str,
@@ -316,13 +262,11 @@ class PlanRequestError(Exception):
 
 
 def explain(error: openai.APIError) -> PlanRequestError:
-    """An SDK error, as a PlanRequestError that says what to do."""
     if isinstance(error, openai.APIConnectionError):
         return PlanRequestError(
             f"Couldn't reach OpenAI ({error.message}). Nothing was retried."
         )
     body = error.body if isinstance(error.body, dict) else {}
-    # The admission check's {"detail": "..."} is text to show, not a code.
     detail = body.get("detail") if isinstance(body.get("detail"), str) else None
     message = detail or (
         body.get("message") if isinstance(body.get("message"), str) else None

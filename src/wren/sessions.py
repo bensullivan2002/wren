@@ -42,7 +42,7 @@ from typing import Any, BinaryIO, Protocol
 
 try:
     import fcntl
-except ImportError:  # Windows
+except ImportError:
     fcntl = None
 
 from wren import __version__
@@ -56,36 +56,22 @@ from wren.messages import (
     Usage,
 )
 
-FORMAT_VERSION = 1  # bump if the lines change shape in a way old code can't read
+FORMAT_VERSION = 1
 
 
 class Journal(Protocol):
-    """What the agent tells whoever is recording the conversation."""
+    def append(self, message: Message) -> None: ...
 
-    def append(self, message: Message) -> None:
-        """A message was added to the end of the history."""
+    def replace(self, messages: list[Message]) -> None: ...
 
-    def replace(self, messages: list[Message]) -> None:
-        """The whole history was replaced (a compaction)."""
+    def model_changed(self, provider: str, model: str, effort: str | None) -> None: ...
 
-    def model_changed(self, provider: str, model: str, effort: str | None) -> None:
-        """The conversation moved to a different model, or effort level."""
+    def spent(self, usage: Usage, context_tokens: int) -> None: ...
 
-    def spent(self, usage: Usage, context_tokens: int) -> None:
-        """A model call finished: what it cost, and how big the conversation now is."""
-
-    def reset(self) -> None:
-        """The conversation was cleared. Whatever comes next is a new one."""
+    def reset(self) -> None: ...
 
 
-# --- Messages <-> JSON -----------------------------------------------------------
-#
-# Wren's message types are plain dataclasses, so this is nearly mechanical.
-# It's written out by hand, not derived automatically, because a file format
-# is a promise: these names are what old session files contain, and they
-# must keep meaning the same thing even if the Python classes are renamed.
-
-
+# D160: written by hand, not derived: the session file format is a promise.
 def block_to_json(block: Block) -> dict[str, Any]:
     if isinstance(block, TextBlock):
         return {"type": "text", "text": block.text}
@@ -104,8 +90,6 @@ def block_to_json(block: Block) -> dict[str, Any]:
             "is_error": block.is_error,
         }
     if isinstance(block, ReasoningBlock):
-        # Saved sealed, as it's held in memory: the provider's own data,
-        # which only that provider can read (see messages.ReasoningBlock).
         return {"type": "reasoning", "provider": block.provider, "data": block.data}
     raise TypeError(f"unknown block type: {type(block).__name__}")
 
@@ -136,28 +120,21 @@ def message_from_json(data: dict[str, Any]) -> Message:
     return Message(data["role"], [block_from_json(block) for block in data["content"]])
 
 
-# --- One saved session ---------------------------------------------------------------
-
-
 @dataclass
 class SavedSession:
-    """A session as read back from disk."""
-
     id: str
     path: Path
     messages: list[Message]
     provider: str
     model: str
-    effort: str | None  # None: the model's own default
-    created: str  # ISO date and time
-    title: str  # the first thing the user said, shortened
-    usage: Usage  # what the conversation has cost so far, added up
-    context_tokens: (
-        int | None
-    )  # its size at the last model call; None if the file doesn't say
+    effort: str | None
+    created: str
+    title: str
+    usage: Usage
+    context_tokens: int | None
 
     cwd: str | None = None
-    damaged_tail: int | None = None  # byte offset of the incomplete final record
+    damaged_tail: int | None = None
 
     @property
     def modified(self) -> datetime:
@@ -165,11 +142,10 @@ class SavedSession:
 
 
 class SessionError(Exception):
-    """A session file couldn't be read."""
+    pass
 
 
 def load(path: Path) -> SavedSession:
-    """Read a session file by replaying its lines from the top."""
     try:
         with path.open("rb") as file:
             return _replay(path, file)
@@ -217,10 +193,7 @@ def _replay(path: Path, file: BinaryIO) -> SavedSession:
                     model=record["model"],
                     effort=record.get("effort"),
                 )
-            # Any other type is from a newer Wren: skip it, don't fail.
         except (KeyError, ValueError, TypeError, AttributeError) as e:
-            # The newline is written last. Preserve complete JSON too: it
-            # may contain a block type that only a newer Wren understands.
             if not line.endswith(b"\n") and isinstance(
                 e, (json.JSONDecodeError, UnicodeDecodeError)
             ):
@@ -251,16 +224,7 @@ def _replay(path: Path, file: BinaryIO) -> SavedSession:
     )
 
 
-# --- The store: where sessions live, and the journal that writes one --------------------
-
-
 class SessionStore:
-    """The saved sessions of one project, and the one being written now.
-
-    It is the agent's `Journal`: the agent calls append/replace/..., and
-    lines appear in the current session's file.
-    """
-
     def __init__(
         self,
         cwd: Path,
@@ -273,11 +237,7 @@ class SessionStore:
         home = home if home is not None else Path.home()
         self.folder = home / ".wren" / "sessions" / project_folder_name(self.cwd)
         self.provider, self.model, self.effort = provider, model, effort
-        # No file yet. It's created by the first message, so opening Wren
-        # and quitting doesn't leave an empty session behind.
         self.path: Path | None = None
-
-    # --- Writing: the Journal the agent talks to --------------------------------
 
     def append(self, message: Message) -> None:
         self._write({"type": "message", **message_to_json(message)})
@@ -289,7 +249,7 @@ class SessionStore:
 
     def model_changed(self, provider: str, model: str, effort: str | None) -> None:
         self.provider, self.model, self.effort = provider, model, effort
-        if self.path is not None:  # otherwise the first line will carry it
+        if self.path is not None:
             self._write(
                 {
                     "type": "model",
@@ -300,9 +260,6 @@ class SessionStore:
             )
 
     def spent(self, usage: Usage, context_tokens: int) -> None:
-        # Saved so that a resumed conversation knows its totals and its size
-        # straight away. They can't be worked out from the messages: only
-        # the provider's own count is exact (see step 5).
         if self.path is not None:
             self._write(
                 {
@@ -317,14 +274,11 @@ class SessionStore:
             )
 
     def reset(self) -> None:
-        self.path = None  # the next message starts a new file
+        self.path = None
 
     def _write(self, record: dict[str, Any]) -> None:
         try:
             path = self.path if self.path is not None else self._start()
-            # Opened, written and closed for every line. Slower than keeping
-            # the file open, but each line is on disk before we move on,
-            # and there's no open file to lose if Wren is killed.
             data = (json.dumps(record, ensure_ascii=False) + "\n").encode()
             with path.open("a+b") as file:
                 if fcntl is not None:
@@ -332,8 +286,6 @@ class SessionStore:
                 if file.seek(0, os.SEEK_END):
                     file.seek(-1, os.SEEK_END)
                     if file.read(1) != b"\n":
-                        # Replay under the writer lock: another window may have
-                        # repaired and extended the session since it was listed.
                         file.seek(0)
                         tail = _replay(path, file).damaged_tail
                         if tail is not None:
@@ -342,16 +294,11 @@ class SessionStore:
                             file.write(b"\n")
                 file.write(data)
         except (OSError, SessionError):
-            # Keep the conversation running in memory if writing fails or
-            # the existing transcript cannot be safely extended.
             pass
 
     def _start(self) -> Path:
-        # 0o700 / 0o600: readable by you and nobody else on the machine.
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         now = datetime.now()
-        # Ids sort by time, are readable, and the random tail makes two
-        # sessions started in the same second distinct.
         path = self.folder / f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(2)}.jsonl"
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as file:
@@ -369,15 +316,11 @@ class SessionStore:
         self.path = path
         return path
 
-    # --- Reading -------------------------------------------------------------------
-
     @property
     def current_id(self) -> str | None:
         return self.path.stem if self.path is not None else None
 
     def saved(self) -> list[SavedSession]:
-        """This project's sessions, most recently used first. Files that
-        can't be read are left out."""
         if not self.folder.is_dir():
             return []
         found = []
@@ -391,7 +334,6 @@ class SessionStore:
         return sorted(found, key=lambda s: s.modified, reverse=True)
 
     def find(self, wanted: str | None) -> SavedSession:
-        """The most recent session, or the one whose id starts with `wanted`."""
         sessions = self.saved()
         if not sessions:
             raise SessionError("there are no saved sessions for this folder yet")
@@ -406,18 +348,10 @@ class SessionStore:
         return matches[0]
 
     def continue_in(self, session: SavedSession) -> None:
-        """Carry on writing to an existing session's file."""
         self.path = session.path
 
 
 def project_folder_name(cwd: Path) -> str:
-    """A folder name for a project's sessions, made from its path:
-    /Users/ben/code/wren -> -Users-ben-code-wren.
-
-    Readable, so you can find a project's sessions by eye. A very long path
-    is cut short, with a hash of the whole thing added so that two long
-    paths can't end up sharing a folder.
-    """
     name = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
     if len(name) > 100:
         name = name[:100] + "-" + hashlib.sha256(str(cwd).encode()).hexdigest()[:8]

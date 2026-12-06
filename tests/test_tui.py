@@ -38,10 +38,6 @@ def make_app(
     choose_session=False,
     defaults=None,
 ):
-    """An app on a throwaway project. With no `replies`, the fake model is in
-    demo mode, where typing `read x`, `write x text` or `run cmd` asks for a tool.
-    With `saved`, its conversations are written under tmp_path/home. With
-    `defaults`, choices made with Enter in the pickers are kept there."""
     tools = ToolRegistry(default_tools(), root=tmp_path, permissions=Permissions())
     agent = Agent(FakeProvider(replies), "sys", 100, tools)
     sessions = None
@@ -63,14 +59,11 @@ def asks(*calls):
 
 
 async def say(app, pilot, text):
-    """Type a message and press Enter."""
     app.prompt.insert(text)
     await pilot.press("enter")
 
 
 async def until(pilot, condition, what="the condition"):
-    """Let the app run until `condition()` is true. The turn runs on another
-    thread, so tests wait for its effects; they can't assume a fixed delay."""
     for _ in range(200):
         if condition():
             return
@@ -86,7 +79,6 @@ async def finished(app, pilot):
 
 
 def screen_text(app):
-    """Everything in the conversation, as plain text."""
     parts = []
     for widget in app.transcript.query("*"):
         if isinstance(widget, Markdown):
@@ -97,12 +89,10 @@ def screen_text(app):
 
 
 def footer_text(app):
-    """The footer's rows, as plain text."""
     return str(app.query_one("#footer").content)
 
 
 def panel_text(app):
-    """What the command panel is showing ("" if it's closed)."""
     if not app.panel.is_open:
         return ""
     return "\n".join(str(widget.content) for widget in app.panel.query(Static))
@@ -130,7 +120,7 @@ async def test_cli_auto_starts_full_screen_with_notice_and_footer(
     apps = []
 
     def capture(app):
-        app.exchange = None  # the headless test must never look up a rate
+        app.exchange = None
         apps.append(app)
 
     monkeypatch.setattr(WrenApp, "run", capture)
@@ -164,7 +154,7 @@ async def test_footer_surface_and_styling_survive_resizing(tmp_path, theme):
         assert footer.region.height == 6
         assert footer.content_region.x == 1
         assert len(footer.content.split("\n")) == 6
-        assert footer.content.spans  # Rich styling survives the widget's row join
+        assert footer.content.spans
         wide = str(footer.content)
 
         await pilot.resize_terminal(40, 24)
@@ -176,12 +166,8 @@ async def test_footer_surface_and_styling_survive_resizing(tmp_path, theme):
 
         await pilot.resize_terminal(160, 30)
         await until(pilot, lambda: footer.content_size.width == 158, "the wide footer")
-        # The git worker may have added metadata; the headline still returns.
         assert str(footer.content).startswith(wide.split(" │ ")[0])
         assert footer.content.spans
-
-
-# --- Pinned logo --------------------------------------------------------------------
 
 
 async def test_logo_is_pinned_top_left_without_adding_it_to_history(tmp_path):
@@ -193,7 +179,7 @@ async def test_logo_is_pinned_top_left_without_adding_it_to_history(tmp_path):
         )
         assert str(logo.content) == TERMINAL_LOGO
         assert (logo.region.x, logo.region.y) == (0, 0)
-        assert logo.content_region.x == 1  # the same left padding as the conversation
+        assert logo.content_region.x == 1
         assert logo.region.bottom <= app.transcript.region.y
         assert not app.transcript.query("#logo") and screen_text(app) == ""
         assert app.agent.messages == [] and app.focused is app.prompt
@@ -207,7 +193,7 @@ async def test_logo_is_pinned_top_left_without_adding_it_to_history(tmp_path):
 async def test_logo_stays_fixed_while_chat_scrolls_and_command_panel_opens(tmp_path):
     reply = "\n\n".join(f"Paragraph {i}" for i in range(30))
     app = make_app(tmp_path, [reply])
-    async with app.run_test(size=(80, 30)) as pilot:  # the smallest with the full bird
+    async with app.run_test(size=(80, 30)) as pilot:
         logo = app.query_one("#logo", Static)
         await until(
             pilot, lambda: logo.region.height == 8, "the eight-row logo to be laid out"
@@ -245,9 +231,7 @@ async def test_logo_stays_fixed_while_chat_scrolls_and_command_panel_opens(tmp_p
             "the multiline prompt to reach its cap",
         )
         assert app.prompt.region.bottom <= app.query_one("#footer").region.y
-        assert (
-            app.query_one("#footer").region.bottom <= app.screen.region.bottom
-        )  # the footer isn't pushed off
+        assert app.query_one("#footer").region.bottom <= app.screen.region.bottom
         assert app.panel.region.bottom <= app.prompt.region.y
         assert logo.region == pinned_region
         await pilot.press("escape")
@@ -282,7 +266,6 @@ async def test_small_terminals_use_text_and_restore_the_bird_after_resizing(
 
 
 async def test_a_24_row_terminal_fits_a_full_prompt_above_the_footer(tmp_path):
-    # The classic 80x24: the full bird would leave no room, so it's "wren".
     app = make_app(tmp_path)
     async with app.run_test(size=(80, 24)) as pilot:
         logo = app.query_one("#logo", Static)
@@ -301,28 +284,22 @@ async def test_a_24_row_terminal_fits_a_full_prompt_above_the_footer(tmp_path):
 
 
 async def test_a_worker_result_arriving_as_the_app_closes_is_ignored(tmp_path):
-    # A worker (here the git lookup, started at mount) can hand back its
-    # result while the app is closing, after the footer has gone. That used
-    # to raise NoMatches, failing the worker and so the app. Found by CI.
     app = make_app(tmp_path)
     async with app.run_test() as pilot:
         await app.query_one("#footer").remove()
-        app._git_found(None)  # what the worker's call_from_thread runs
+        app._git_found(None)
         await pilot.pause()
 
 
 async def test_existing_history_opens_with_the_same_pinned_logo(tmp_path):
     app = make_app(tmp_path, ["An earlier answer"])
     list(app.agent.run_turn("An earlier question"))
-    async with app.run_test(size=(80, 30)):  # tall enough for the full bird
+    async with app.run_test(size=(80, 30)):
         assert str(app.query_one("#logo", Static).content) == TERMINAL_LOGO
         assert not app.transcript.query("#logo")
         assert "An earlier answer" in screen_text(app)
         assert len(app.agent.messages) == 2
     assert history_problems(app.agent.messages) == []
-
-
-# --- Talking ------------------------------------------------------------------------
 
 
 async def test_a_message_gets_a_streamed_markdown_reply(tmp_path):
@@ -333,14 +310,11 @@ async def test_a_message_gets_a_streamed_markdown_reply(tmp_path):
 
         assert "hi" in screen_text(app)
         assert app.query_one(Markdown).source == "Hello **there**"
-        assert (
-            app.prompt.text == "" and app.focused is app.prompt
-        )  # ready for the next message
+        assert app.prompt.text == "" and app.focused is app.prompt
     assert history_problems(app.agent.messages) == []
 
 
 async def test_text_that_looks_like_markup_is_shown_as_it_is(tmp_path):
-    # "[bold]" means something to Textual. From a user or a tool, it's just text.
     (tmp_path / "odd.txt").write_text("[/]\n")
     app = make_app(tmp_path)
     async with app.run_test() as pilot:
@@ -357,21 +331,14 @@ async def test_a_second_message_is_refused_while_wren_is_working(tmp_path):
         await say(app, pilot, "write a.txt one")
         await until(pilot, lambda: question(app), "the permission question")
         app.prompt.insert("hello?")
-        await pilot.press(
-            "enter"
-        )  # the question has the focus, so this does nothing harmful
+        await pilot.press("enter")
         app.prompt.focus()
         await pilot.press("enter")
         await pilot.pause()
-        assert app.prompt.text == "hello?"  # kept, not sent
-        assert (
-            len(app.agent.messages) == 2
-        )  # still the first turn: the user message and the tool request
+        assert app.prompt.text == "hello?"
+        assert len(app.agent.messages) == 2
         await pilot.press("escape")
         await finished(app, pilot)
-
-
-# --- Tools and permission --------------------------------------------------------------
 
 
 async def test_a_read_only_tool_runs_without_asking_and_shows_a_summary(tmp_path):
@@ -390,30 +357,24 @@ async def test_an_edit_asks_first_and_y_lets_it_happen(tmp_path):
         await say(app, pilot, "edit a.txt one => 1")
         await until(pilot, lambda: question(app), "the permission question")
 
-        assert app.focused is question(
-            app
-        )  # so that "y" is an answer, not a letter in the prompt
+        assert app.focused is question(app)
         shown = screen_text(app)
         assert "Edit a.txt" in shown and "-one" in shown and "+1" in shown
         assert "always allow ordinary file edits this session" in shown
-        assert (
-            tmp_path / "a.txt"
-        ).read_text() == "one\ntwo\n"  # nothing has happened yet
+        assert (tmp_path / "a.txt").read_text() == "one\ntwo\n"
 
         await pilot.press("y")
         await finished(app, pilot)
         assert (tmp_path / "a.txt").read_text() == "1\ntwo\n"
         assert question(app) is None and app.focused is app.prompt
         after = screen_text(app)
-        assert (
-            "→ a.txt +1 −1" in after and "-one" in after
-        )  # the diff stays in the conversation
+        assert "→ a.txt +1 −1" in after and "-one" in after
 
 
 async def test_a_command_is_asked_about_in_plain_english_with_the_command_itself_underneath(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(sandbox, "available", lambda: False)  # so commands ask
+    monkeypatch.setattr(sandbox, "available", lambda: False)
     command = "grep -rl TODO src | xargs sed -i '' -e 's/TODO/DONE/g'"
     why = "Replace every TODO marker with DONE in the files under src."
     app = make_app(
@@ -427,14 +388,10 @@ async def test_a_command_is_asked_about_in_plain_english_with_the_command_itself
         await say(app, pilot, "tidy the markers")
         await until(pilot, lambda: question(app), "the permission question")
         shown = screen_text(app)
-        assert f"Wren says: {why}" in shown  # what it's for, in words
-        assert (
-            "That is Wren's description. What will actually run is:" in shown
-        )  # ...labelled as a claim
-        assert f"$ {command}" in shown  # ...and never without the thing itself
-        assert shown.index("Wren says:") < shown.rindex(
-            f"$ {command}"
-        )  # description first, command under it
+        assert f"Wren says: {why}" in shown
+        assert "That is Wren's description. What will actually run is:" in shown
+        assert f"$ {command}" in shown
+        assert shown.index("Wren says:") < shown.rindex(f"$ {command}")
         await pilot.press("n")
         await finished(app, pilot)
 
@@ -450,7 +407,7 @@ async def test_your_messages_the_models_and_the_harnesss_are_styled_apart(tmp_pa
         harness = app.transcript.query(".tool").first()
         assert str(yours.content).startswith("› read a.txt")
         bars = {w.styles.border_left[1].hex for w in (yours, models, harness)}
-        assert len(bars) == 3  # three voices, three colours down the left edge
+        assert len(bars) == 3
 
 
 async def test_n_declines_and_the_model_is_told(tmp_path):
@@ -487,10 +444,9 @@ async def test_a_stops_the_asking_for_the_rest_of_the_session(tmp_path):
 async def test_the_footer_follows_a_turn_as_it_happens(tmp_path):
     app = make_app(tmp_path)
     async with app.run_test(size=(160, 30)) as pilot:
-        assert "enter send" in footer_text(app)  # idle: the keys
+        assert "enter send" in footer_text(app)
         await say(app, pilot, "write a.txt one")
         await until(pilot, lambda: question(app), "the permission question")
-        # The footer catches up on its next tick, a tenth of a second at most.
         await until(
             pilot,
             lambda: "running write_file(" in footer_text(app),
@@ -505,15 +461,13 @@ async def test_the_footer_follows_a_turn_as_it_happens(tmp_path):
         shown = footer_text(app)
         assert "tool calls: 1 · write_file 1" in shown and "files changed: 1" in shown
         assert "last turn: " in shown and "enter send" in shown
-        assert (
-            "cost: <$0.01" in shown
-        )  # made-up prices, a short turn, and no exchange rate in tests
+        assert "cost: <$0.01" in shown
 
 
 async def test_the_app_looks_up_the_days_rate_and_shows_pounds(tmp_path):
     asked = threading.Event()
 
-    def bank():  # plays the exchange-rate service, on the worker thread
+    def bank():
         asked.set()
         return Decimal("0.5"), "2026-10-09"
 
@@ -534,18 +488,17 @@ async def test_the_app_looks_up_the_days_rate_and_shows_pounds(tmp_path):
 async def test_a_command_shows_the_end_of_its_output_and_always_is_not_offered_for_shell_syntax(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(sandbox, "available", lambda: False)  # so commands ask
+    monkeypatch.setattr(sandbox, "available", lambda: False)
     app = make_app(tmp_path)
     async with app.run_test() as pilot:
         await say(app, pilot, "run echo one; echo two")
         await until(pilot, lambda: question(app), "the permission question")
         assert "always allow" not in screen_text(app)
-        await pilot.press("a")  # not on offer: must not count as a yes
+        await pilot.press("a")
         await pilot.pause(0.1)
         assert question(app) is not None
         await pilot.press("y")
         await finished(app, pilot)
-        # In words first, then the command as it was run, then the end of its output.
         assert (
             "▸ Run the command you typed after 'run'.  → 2 lines\n$ echo one; echo two\none\ntwo"
             in screen_text(app)
@@ -555,8 +508,6 @@ async def test_a_command_shows_the_end_of_its_output_and_always_is_not_offered_f
 async def test_a_question_in_a_long_conversation_appears_on_screen_not_above_it(
     tmp_path,
 ):
-    # The bug: giving the question the keyboard scrolled the conversation to
-    # its very top, leaving the question waiting off-screen at the bottom.
     app = make_app(tmp_path)
 
     def at_the_end():
@@ -590,9 +541,7 @@ async def test_sending_a_message_returns_to_the_end_after_scrolling_up(tmp_path)
         for i in range(10):
             await say(app, pilot, f"message {i} " + "word " * 30)
             await finished(app, pilot)
-        app.transcript.scroll_home(
-            animate=False
-        )  # the user scrolls up to read something
+        app.transcript.scroll_home(animate=False)
         await pilot.pause()
         assert app.transcript.scroll_y == 0
 
@@ -603,9 +552,6 @@ async def test_sending_a_message_returns_to_the_end_after_scrolling_up(tmp_path)
             lambda: app.transcript.scroll_y == app.transcript.max_scroll_y,
             "a return to the end",
         )
-
-
-# --- Stopping -----------------------------------------------------------------------------
 
 
 async def test_escape_at_a_question_stops_the_turn_and_changes_nothing(tmp_path):
@@ -628,12 +574,12 @@ async def test_escape_stops_a_running_command_promptly(tmp_path):
     app = make_app(tmp_path)
     async with app.run_test() as pilot:
         await say(app, pilot, "run sleep 30")
-        if not sandbox.available():  # in the sandbox it runs without a question
+        if not sandbox.available():
             await until(pilot, lambda: question(app), "the permission question")
             await pilot.press("y")
-        await pilot.pause(0.3)  # the command is now running
+        await pilot.pause(0.3)
         await pilot.press("escape")
-        await finished(app, pilot)  # would time out if we waited for sleep
+        await finished(app, pilot)
     assert "Stopped by the user" in app.agent.messages[2].tool_results[0].content
     assert history_problems(app.agent.messages) == []
 
@@ -655,9 +601,7 @@ async def test_wren_can_be_used_again_after_a_stop(tmp_path):
 
 
 async def test_a_provider_error_is_shown_and_the_conversation_survives(tmp_path):
-    app = make_app(
-        tmp_path, replies=[]
-    )  # the fake provider has nothing to say, and raises
+    app = make_app(tmp_path, replies=[])
     async with app.run_test() as pilot:
         await say(app, pilot, "hi")
         await finished(app, pilot)
@@ -666,26 +610,23 @@ async def test_a_provider_error_is_shown_and_the_conversation_survives(tmp_path)
     assert history_problems(app.agent.messages) == []
 
 
-# --- Slash commands, and the prompt box ------------------------------------------------------
-
-
 async def test_reference_commands_open_in_a_panel_that_escape_closes(tmp_path):
     app = make_app(tmp_path, ["Hello"])
     async with app.run_test() as pilot:
         await say(app, pilot, "/tools")
         await pilot.pause()
         assert "edit_file" in panel_text(app) and "shell" in panel_text(app)
-        assert screen_text(app) == ""  # nothing was added to the conversation
+        assert screen_text(app) == ""
         assert (
             app.panel.border_title == "/tools"
             and "esc to go back" in app.panel.border_subtitle
         )
-        assert app.focused is app.panel  # so the arrow keys scroll it
+        assert app.focused is app.panel
 
         await pilot.press("escape")
         await pilot.pause()
         assert not app.panel.is_open and app.focused is app.prompt
-        assert screen_text(app) == ""  # and nothing was left behind
+        assert screen_text(app) == ""
 
 
 async def test_one_command_replaces_another_in_the_panel(tmp_path):
@@ -710,16 +651,14 @@ async def test_escape_with_the_panel_open_closes_it_and_does_not_stop_the_turn(
         await say(app, pilot, "write a.txt one")
         await until(pilot, lambda: question(app), "the permission question")
         app.prompt.focus()
-        await say(app, pilot, "/usage")  # looking something up while Wren waits
+        await say(app, pilot, "/usage")
         await pilot.pause()
         assert app.panel.is_open
 
         await pilot.press("escape")
         await pilot.pause()
-        assert (
-            not app.panel.is_open and app.busy and question(app) is not None
-        )  # the turn is still alive
-        await pilot.press("escape")  # a second press does stop it
+        assert not app.panel.is_open and app.busy and question(app) is not None
+        await pilot.press("escape")
         await finished(app, pilot)
 
 
@@ -748,7 +687,7 @@ async def test_slash_commands_that_change_things_leave_a_note_and_clear_empties_
     tmp_path,
 ):
     app = make_app(tmp_path, ["Hello"])
-    async with app.run_test(size=(80, 30)) as pilot:  # tall enough for the full bird
+    async with app.run_test(size=(80, 30)) as pilot:
         logo = app.query_one("#logo", Static)
         await say(app, pilot, "/nonsense")
         await pilot.pause()
@@ -760,7 +699,7 @@ async def test_slash_commands_that_change_things_leave_a_note_and_clear_empties_
         await pilot.pause()
         assert screen_text(app) == "Conversation cleared." and app.agent.messages == []
         assert len(app.query("#logo")) == 1
-        assert app.query_one("#logo", Static) is logo  # /clear did not recreate it
+        assert app.query_one("#logo", Static) is logo
         assert str(logo.content) == TERMINAL_LOGO and logo.region.y == 0
 
 
@@ -783,11 +722,9 @@ async def test_compact_runs_in_the_background_and_reports_what_it_saved(tmp_path
             len(app.agent.messages) == 2
             and "pretend summary" in app.agent.messages[1].text
         )
-        assert "context: " in footer_text(app)  # the meter
+        assert "context: " in footer_text(app)
         assert app.stats.compactions == 1
-        assert (
-            app.stats.usage == app.agent.usage
-        )  # the summary's tokens are counted too, not just the turn's
+        assert app.stats.usage == app.agent.usage
         assert app.focused is app.prompt
 
 
@@ -824,7 +761,7 @@ async def test_the_model_picker_switches_model_and_updates_the_footer(tmp_path):
         await say(app, pilot, "/model")
         await until(pilot, lambda: app.query(Picker), "the model picker")
         assert app.focused is app.query_one(Picker)
-        await pilot.press("down", "enter")  # the second in the list
+        await pilot.press("down", "enter")
 
         await until(pilot, lambda: not app.query(Picker), "the picker to close")
         assert app.agent.provider.model == "demo-large"
@@ -839,7 +776,7 @@ async def test_the_effort_picker_sets_effort_and_shows_it_in_the_footer(tmp_path
         await until(pilot, lambda: app.query(Picker), "the effort picker")
         first = str(app.query_one(Picker).get_option_at_index(0).prompt)
         assert "default: medium for this model" in first and "(in use)" in first
-        await pilot.press("down", "down", "down", "enter")  # default, low, medium, high
+        await pilot.press("down", "down", "down", "enter")
 
         await until(pilot, lambda: not app.query(Picker), "the picker to close")
         assert app.agent.provider.effort == "high"
@@ -851,11 +788,7 @@ async def test_the_effort_picker_sets_effort_and_shows_it_in_the_footer(tmp_path
         assert app.agent.provider.calls[-1]["effort"] == "high"
 
 
-# --- Enter keeps a choice for every session; Space keeps it to this one ----------------------------
-
-
 async def pick(app, pilot, command, *keys):
-    """Open a picker with a slash command, press `keys` in it, and wait for it to close."""
     await say(app, pilot, command)
     await until(pilot, lambda: app.query(Picker), "the picker")
     await pilot.press(*keys)
@@ -871,9 +804,7 @@ async def test_enter_in_the_model_picker_saves_it_as_the_default_for_every_sessi
         await pick(app, pilot, "/model", "down", "enter")
         assert app.agent.provider.model == "demo-large"
         assert "Saved demo-large as your default fake model" in screen_text(app)
-    # Saved with the effort it has: a new model starts at its own default.
     assert user.get("fake") == ("demo-large", None)
-    # The next run is not a new model choice: it starts on what was saved.
     assert Config.load(provider="fake", env={}, user=user).model == "demo-large"
 
 
@@ -899,8 +830,8 @@ async def test_a_session_only_choice_does_not_disturb_an_earlier_saved_default(
     user = UserDefaults(tmp_path / "settings.json")
     app = make_app(tmp_path, defaults=user)
     async with app.run_test() as pilot:
-        await pick(app, pilot, "/model", "down", "enter")  # demo-large, for good
-        await pick(app, pilot, "/model", "down", "down", "space")  # demo-fast, for now
+        await pick(app, pilot, "/model", "down", "enter")
+        await pick(app, pilot, "/model", "down", "down", "space")
         assert app.agent.provider.model == "demo-fast"
     assert user.get("fake") == ("demo-large", None)
 
@@ -911,9 +842,7 @@ async def test_enter_in_the_effort_picker_saves_the_effort_with_the_default_mode
     user = UserDefaults(tmp_path / "settings.json")
     app = make_app(tmp_path, defaults=user)
     async with app.run_test() as pilot:
-        await pick(
-            app, pilot, "/effort", "down", "down", "down", "enter"
-        )  # default, low, medium, high
+        await pick(app, pilot, "/effort", "down", "down", "down", "enter")
         assert app.agent.provider.effort == "high"
         assert "Saved high as your default effort with demo" in screen_text(app)
     assert user.get("fake") == ("demo", "high")
@@ -933,15 +862,12 @@ async def test_space_in_the_effort_picker_keeps_it_to_this_session(tmp_path):
 async def test_an_effort_chosen_with_enter_on_a_session_only_model_is_not_saved(
     tmp_path,
 ):
-    # The saved effort is for the default model; this model isn't it.
     user = UserDefaults(tmp_path / "settings.json")
     app = make_app(tmp_path, defaults=user)
     async with app.run_test() as pilot:
-        await pick(app, pilot, "/model", "down", "space")  # demo-large, for now
+        await pick(app, pilot, "/model", "down", "space")
         await pick(app, pilot, "/effort", "down", "down", "down", "enter")
-        assert (
-            app.agent.provider.effort == "high"
-        )  # applied to the session all the same
+        assert app.agent.provider.effort == "high"
         assert "for this session only" in screen_text(app)
     assert not user.path.exists()
 
@@ -953,7 +879,7 @@ async def test_enter_on_the_model_already_in_use_saves_it_with_the_effort_it_has
     app = make_app(tmp_path, defaults=user)
     async with app.run_test() as pilot:
         app.agent.set_effort("low")
-        await pick(app, pilot, "/model", "enter")  # "demo", already in use
+        await pick(app, pilot, "/model", "enter")
         assert "Already using demo" in screen_text(app)
     assert user.get("fake") == ("demo", "low")
 
@@ -991,9 +917,7 @@ async def test_effort_for_a_model_without_the_setting_explains_instead_of_offeri
     async with app.run_test() as pilot:
         await say(app, pilot, "/model demo-fast")
         await pilot.pause()
-        assert "model: demo-fast" in footer_text(
-            app
-        )  # typed switches update the footer too
+        assert "model: demo-fast" in footer_text(app)
         await say(app, pilot, "/effort")
         await until(
             pilot,
@@ -1008,7 +932,7 @@ async def test_the_provider_picker_switches_provider_and_says_which_need_a_key(
 ):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-not-real")
-    app = make_app(tmp_path)  # on the fake provider
+    app = make_app(tmp_path)
     async with app.run_test() as pilot:
         await say(app, pilot, "/provider")
         await until(pilot, lambda: app.query(Picker), "the provider picker")
@@ -1019,15 +943,15 @@ async def test_the_provider_picker_switches_provider_and_says_which_need_a_key(
         assert "openai" in rows[1] and "needs OPENAI_API_KEY" in rows[1]
         assert "fake" in rows[2] and "in use" in rows[2]
 
-        await pilot.press("down", "enter")  # openai: no key
+        await pilot.press("down", "enter")
         await until(
             pilot, lambda: "needs an API key" in screen_text(app), "the refusal"
         )
-        assert app.agent.provider.name == "fake"  # nothing changed
+        assert app.agent.provider.name == "fake"
 
         await say(app, pilot, "/provider")
         await until(pilot, lambda: app.query(Picker), "the provider picker")
-        await pilot.press("enter")  # anthropic
+        await pilot.press("enter")
         await until(
             pilot, lambda: "Now using anthropic" in screen_text(app), "the switch"
         )
@@ -1057,9 +981,7 @@ async def test_escape_closes_a_picker_without_choosing(tmp_path):
 async def test_resume_picks_an_earlier_conversation_and_redraws_it(tmp_path):
     (tmp_path / "a.txt").write_text("one\ntwo\n")
     app = make_app(tmp_path, saved=True)
-    async with app.run_test(
-        size=(250, 30)
-    ) as pilot:  # wide, so the footer has room for the session id
+    async with app.run_test(size=(250, 30)) as pilot:
         await say(app, pilot, "read a.txt")
         await finished(app, pilot)
         await say(app, pilot, "/clear")
@@ -1070,20 +992,16 @@ async def test_resume_picks_an_earlier_conversation_and_redraws_it(tmp_path):
 
         await say(app, pilot, "/resume")
         await until(pilot, lambda: app.query(Picker), "the session picker")
-        await pilot.press("enter")  # the only other conversation
+        await pilot.press("enter")
         await until(
             pilot, lambda: "Resumed" in screen_text(app), "the old conversation"
         )
 
         shown = screen_text(app)
-        assert (
-            "read a.txt" in shown and "▸ Read a.txt" in shown
-        )  # the old turn, tool call and all
+        assert "read a.txt" in shown and "▸ Read a.txt" in shown
         assert "something else entirely" not in shown
         assert len(app.agent.messages) == 4 and app.focused is app.prompt
-        assert (
-            app.agent.usage.sent_tokens > 0
-        )  # the old conversation's totals came back with it (/usage shows them)
+        assert app.agent.usage.sent_tokens > 0
         assert f"session id: {app.sessions.current_id} (resumed)" in footer_text(app)
 
 
@@ -1093,7 +1011,7 @@ async def test_starting_with_resume_opens_the_same_picker(tmp_path):
         await say(first, pilot, "an earlier question")
         await finished(first, pilot)
 
-    app = make_app(tmp_path, saved=True, choose_session=True)  # wren --resume
+    app = make_app(tmp_path, saved=True, choose_session=True)
     async with app.run_test() as pilot:
         await until(
             pilot, lambda: app.query(Picker), "the session picker, straight away"
@@ -1145,16 +1063,11 @@ async def test_ctrl_j_adds_a_line_and_enter_sends_the_lot(tmp_path):
     assert app.agent.messages[0].text == "a\nb"
 
 
-# --- Drawing a change ---------------------------------------------------------------------------
-
-
 def test_change_text_draws_a_diff_or_a_new_file(tmp_path):
     edited = change_text(
         FileChange(tmp_path / "a.py", "x = 1\ny = 2\n", "x = 1\ny = 3\n"), "a.py"
     ).plain
-    assert (
-        "-y = 2" in edited and "+y = 3" in edited and "a/a.py" not in edited
-    )  # no ---/+++ header
+    assert "-y = 2" in edited and "+y = 3" in edited and "a/a.py" not in edited
     created = change_text(
         FileChange(tmp_path / "b.py", None, "one\ntwo\n"), "b.py"
     ).plain

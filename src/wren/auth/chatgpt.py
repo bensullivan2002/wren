@@ -81,31 +81,23 @@ ISSUER = "https://auth.openai.com"
 AUTHORIZE_URL = f"{ISSUER}/api/accounts/authorize"
 TOKEN_URL = f"{ISSUER}/api/accounts/oauth/token"
 DISCOVERY_URL = f"{ISSUER}/.well-known/openid-configuration"
-RESOURCE = "https://api.openai.com/v1"  # what the tokens are for
-REGISTER = "dynamic_agent_client"  # the client ID for a FIRST sign-in only
-AGENT_NAME = "Wren"  # shown to you at OpenAI; you can rename it there
+RESOURCE = "https://api.openai.com/v1"
+REGISTER = "dynamic_agent_client"
+AGENT_NAME = "Wren"
 SCOPES = (
-    # Who you are:
     "openid",
     "profile",
     "email",
-    # Using your plan: a refresh token, the API, and the plan itself.
     "offline_access",
     "resource.invoke",
     PLAN_SCOPE,
 )
 USAGE_SETTINGS_URL = "https://chatgpt.com/settings/usage"
 
-# Refresh this long before the access token runs out, so a request that
-# starts just before expiry doesn't fail half-way.
 REFRESH_MARGIN = timedelta(minutes=5)
-# How far apart our clock and OpenAI's may be when checking token times.
-CLOCK_LEEWAY = 60  # seconds
-# Signature algorithms accepted on an ID token. Only public-key ones: an
-# "HS256" token is signed with a shared secret, which a public client like
-# Wren doesn't have, and accepting one is a known way to forge tokens.
+CLOCK_LEEWAY = 60
+# D153: public-key algorithms only. Accepting HS256 lets a token be forged.
 SIGNATURE_ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "ES256", "ES384")
-# Refresh errors that mean the refresh token will never work again.
 REFRESH_TOKEN_DEAD = {
     "invalid_grant",
     "invalid_refresh_token",
@@ -116,30 +108,24 @@ REFRESH_TOKEN_DEAD = {
 }
 
 
-# --- What can go wrong --------------------------------------------------------
-#
-# Every message is written for you, the person at the terminal, and says what
-# to do next. None of them contains a token or a code.
-
-
 class ChatGPTAuthError(Exception):
-    """The ChatGPT sign-in stopped something. The message says why, and what to do."""
+    pass
 
 
 class SignInRequired(ChatGPTAuthError):
-    """There's no usable sign-in: `wren login` is the way on."""
+    pass
 
 
 class PlanUsageDisabled(ChatGPTAuthError):
-    """Signed in, but without permission to use the ChatGPT plan."""
+    pass
 
 
 class SignInFailed(ChatGPTAuthError):
-    """A `wren login` attempt didn't work. Nothing was saved or replaced."""
+    pass
 
 
 class AuthUnavailable(ChatGPTAuthError):
-    """OpenAI couldn't be reached, or had a temporary fault. The sign-in is kept."""
+    pass
 
 
 NOT_SIGNED_IN = (
@@ -152,16 +138,10 @@ PLAN_NOT_ALLOWED = (
 )
 
 
-# --- Talking to OpenAI's sign-in service ---------------------------------------
-#
-# A handful of small JSON requests, made with the standard library rather
-# than an HTTP package. `Http` is the seam the tests replace.
-
-
 @dataclass
 class HttpResponse:
     status: int
-    body: Any  # the parsed JSON, or None if it wasn't JSON
+    body: Any
 
 
 class Http(Protocol):
@@ -170,14 +150,12 @@ class Http(Protocol):
 
 
 class UrllibHttp:
-    timeout = 30  # seconds
+    timeout = 30
 
     def get(self, url: str) -> HttpResponse:
         return self._send(url, None, _ACCEPT_JSON)
 
     def post_form(self, url: str, form: dict[str, str]) -> HttpResponse:
-        # Form-encoded, as OAuth's token and revocation endpoints expect.
-        # Tokens go in the body, never in the address.
         data = urlencode(form).encode()
         headers = {**_ACCEPT_JSON, "Content-Type": "application/x-www-form-urlencoded"}
         return self._send(url, data, headers)
@@ -186,8 +164,6 @@ class UrllibHttp:
         self, url: str, data: bytes | None, headers: dict[str, str]
     ) -> HttpResponse:
         host = urlsplit(url).hostname
-        # urllib also opens file: and other addresses. Only https is ever
-        # meant here, so anything else is refused before a request exists.
         if urlsplit(url).scheme != "https":
             raise AuthUnavailable(
                 f"refusing to send a sign-in request without https: {host}"
@@ -196,7 +172,7 @@ class UrllibHttp:
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - https only, checked above
                 status, raw = response.status, response.read()
-        except urllib.error.HTTPError as e:  # an answer, just not a 2xx one
+        except urllib.error.HTTPError as e:
             status, raw = e.code, e.read()
         except (urllib.error.URLError, OSError) as e:
             reason = getattr(e, "reason", e)
@@ -212,8 +188,6 @@ _ACCEPT_JSON = {"Accept": "application/json", "User-Agent": "wren"}
 
 
 def _error_code(body: Any) -> str | None:
-    """The machine-readable code in an OAuth error, in either common shape:
-    {"error": "invalid_grant"} or {"error": {"code": "invalid_grant"}}."""
     if not isinstance(body, dict):
         return None
     error = body.get("error")
@@ -230,7 +204,6 @@ def _describe(response: HttpResponse) -> str:
 
 
 def _discovery(http: Http) -> dict[str, Any]:
-    """OpenAI's OpenID configuration: where its keys and endpoints are."""
     response = http.get(DISCOVERY_URL)
     if response.status != 200 or not isinstance(response.body, dict):
         raise AuthUnavailable(
@@ -243,29 +216,21 @@ def _discovery(http: Http) -> dict[str, Any]:
     return response.body
 
 
-# --- Signing in -----------------------------------------------------------------
-
-
 def pkce_pair() -> tuple[str, str]:
-    """A PKCE verifier (kept) and its challenge (sent): RFC 7636, method S256."""
-    verifier = secrets.token_urlsafe(64)  # 86 characters; 43 to 128 are allowed
+    verifier = secrets.token_urlsafe(64)
     return verifier, challenge_for(verifier)
 
 
 def challenge_for(verifier: str) -> str:
-    """base64url(SHA-256(verifier)), without the "=" padding."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 @dataclass
 class LoginAttempt:
-    """One go at signing in: everything that has to match when the browser
-    comes back. Made fresh every time, and never saved."""
-
     redirect_uri: str
     host_id: str
-    returning: Credentials | None  # the saved registration, if there is one
+    returning: Credentials | None
     state: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     nonce: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     verifier: str = ""
@@ -281,9 +246,6 @@ class LoginAttempt:
 
     @property
     def asks_consent_again(self) -> bool:
-        # You declined plan usage before, and running `wren login` is you
-        # asking again: so ask OpenAI to show the permission screen, which
-        # it otherwise skips for a registration it knows.
         return self.returning is not None and not self.returning.plan_usage_allowed
 
     def authorize_url(self) -> str:
@@ -300,17 +262,14 @@ class LoginAttempt:
             "ext_agent_host_id": self.host_id,
         }
         if self.returning is None:
-            params["agent_name_hint"] = AGENT_NAME  # first registration only
+            params["agent_name_hint"] = AGENT_NAME
         else:
-            # Hints, so OpenAI can skip asking which account. The ID token
-            # is gone after signing out; the email stays.
             if self.returning.id_token:
                 params["id_token_hint"] = self.returning.id_token
             if self.returning.email:
                 params["login_hint"] = self.returning.email
         if self.asks_consent_again:
             params["prompt"] = "consent"
-        # quote, not urlencode's default quote_plus: spaces become %20.
         return f"{AUTHORIZE_URL}?{urlencode(params, quote_via=quote)}"
 
 
@@ -322,11 +281,7 @@ def finish_login(
     http: Http,
     clock: Callable[[], datetime] = now_utc,
 ) -> Credentials:
-    """Check the browser's answer, swap its code for tokens, check those,
-    and save them. Raises SignInFailed (nothing saved) if anything is off."""
-    # 1. Is this the answer to OUR request? Checked before anything else in
-    #    it is believed, the error included. compare_digest takes the same
-    #    time however much matches, so timing can't reveal the state.
+    # D153: the state is checked before anything else in the answer is believed.
     if not secrets.compare_digest(
         answer.get("state", "").encode(), attempt.state.encode()
     ):
@@ -347,8 +302,6 @@ def finish_login(
             + ". Nothing was saved."
         )
 
-    # 2. Which client ID? A first sign-in is told its new one here; a later
-    #    one must not be switched to a different registration.
     issued = answer.get("client_id")
     if attempt.returning is None:
         if not issued or issued == REGISTER:
@@ -370,7 +323,6 @@ def finish_login(
             "The browser's answer had no authorization code. Nothing was saved."
         )
 
-    # 3. Swap the code for tokens. The verifier proves we started this.
     response = http.post_form(
         TOKEN_URL,
         {
@@ -396,7 +348,6 @@ def finish_login(
     if not tokens.get("access_token"):
         raise SignInFailed("OpenAI's answer had no access token. Nothing was saved.")
 
-    # 4. Who signed in? Only a verified ID token is believed.
     claims = verify_id_token(
         tokens.get("id_token"), client_id=client_id, nonce=attempt.nonce, http=http
     )
@@ -417,14 +368,10 @@ def finish_login(
         refresh_token=tokens.get("refresh_token"),
         token_type=tokens.get("token_type") or "Bearer",
         expires_in=int(tokens.get("expires_in") or 0),
-        # What was GRANTED, which may be less than what was asked for. If
-        # the answer doesn't say, nothing is assumed: no plan usage.
         scopes=_scopes(tokens.get("scope")),
         saved_at=received_at.isoformat(),
         earliest_refresh_at=tokens.get("earliest_refresh_at"),
     )
-    # Saved under the refresh lock, so a refresh in another Wren can't
-    # write its older tokens over these afterwards.
     with store.locked():
         store.save(credentials)
     return credentials
@@ -437,13 +384,6 @@ def _scopes(scope: Any) -> list[str]:
 def verify_id_token(
     id_token: Any, *, client_id: str, nonce: str, http: Http
 ) -> dict[str, Any]:
-    """The ID token's claims, if it really is from OpenAI, for Wren, recent,
-    and from this sign-in. Raises SignInFailed otherwise.
-
-    A JWT is three base64 parts, header.payload.signature. Anyone can read
-    the first two; only the signature, checked against OpenAI's public key,
-    shows OpenAI wrote them. PyJWT does that check, and the time, issuer and
-    audience checks; the nonce is ours to compare."""
     if not isinstance(id_token, str) or not id_token:
         raise SignInFailed("OpenAI's answer had no ID token. Nothing was saved.")
     jwks_uri = _discovery(http).get("jwks_uri")
@@ -488,7 +428,6 @@ def verify_id_token(
             "The ID token wasn't issued by OpenAI. Nothing was saved."
         ) from None
     except jwt.PyJWTError as e:
-        # A bad signature, a missing claim, a malformed token...
         raise SignInFailed(
             f"The ID token didn't pass its checks ({type(e).__name__}). Nothing was saved."
         ) from None
@@ -510,8 +449,6 @@ def sign_in(
     port: int | None = None,
     timeout: float = 600,
 ) -> Credentials:
-    """The whole of `wren login`, from opening the browser to saving. The
-    server listens on PREFERRED_PORT unless given another `port`."""
     port = PREFERRED_PORT if port is None else port
     try:
         saved = store.load()
@@ -538,24 +475,14 @@ def sign_in(
     return finish_login(attempt, answer, store=store, http=http)
 
 
-# --- Using the sign-in ------------------------------------------------------------
-
-
 @dataclass
 class SignOut:
-    had_tokens: bool  # was there anything to sign out of?
-    revoked: bool  # did OpenAI confirm the session is over?
-    problem: str = ""  # why it didn't, if it didn't
+    had_tokens: bool
+    revoked: bool
+    problem: str = ""
 
 
 class ChatGPTSession:
-    """A saved ChatGPT sign-in, as the OpenAI provider uses it.
-
-    Every request asks `access_token()` for a token, and gets one that's
-    good for at least REFRESH_MARGIN more: refreshed first if need be. It
-    reads the record from disk each time, so a refresh or sign-out in
-    another Wren is seen straight away."""
-
     def __init__(
         self,
         store: CredentialStore | None = None,
@@ -567,7 +494,6 @@ class ChatGPTSession:
         self.clock = clock
 
     def credentials(self) -> Credentials:
-        """The saved sign-in. Raises SignInRequired if there's none to use."""
         try:
             saved = self.store.load()
         except CredentialsError as e:
@@ -577,7 +503,6 @@ class ChatGPTSession:
         return saved
 
     def check(self) -> Credentials:
-        """The saved sign-in, if it may be used for plan usage; else raises."""
         credentials = self.credentials()
         if not credentials.plan_usage_allowed:
             raise PlanUsageDisabled(PLAN_NOT_ALLOWED)
@@ -588,9 +513,6 @@ class ChatGPTSession:
         if not self._needs_refresh(credentials):
             return credentials.access_token or ""
         with self.store.locked():
-            # Another Wren may have refreshed while we waited for the lock:
-            # its new tokens are on disk, and the refresh token we read
-            # before may already be spent. So read again before deciding.
             credentials = self.check()
             if self._needs_refresh(credentials):
                 credentials = self._refresh(credentials)
@@ -603,13 +525,10 @@ class ChatGPTSession:
         now = self.clock()
         if now < expires - REFRESH_MARGIN:
             return False
-        # Near the end, but OpenAI may ask us to wait before refreshing. A
-        # token that's still valid is used until then.
         not_before = credentials.refresh_not_before()
         return not (not_before is not None and now < not_before and now < expires)
 
     def _refresh(self, credentials: Credentials) -> Credentials:
-        """Trade the refresh token for new tokens. Call with the lock held."""
         if not credentials.refresh_token:
             self.store.save(credentials.signed_out())
             raise SignInRequired(
@@ -619,10 +538,9 @@ class ChatGPTSession:
             TOKEN_URL,
             {
                 "grant_type": "refresh_token",
-                "client_id": credentials.client_id,  # the issued one, never REGISTER
+                "client_id": credentials.client_id,
                 "refresh_token": credentials.refresh_token,
                 "resource": RESOURCE,
-                # No scope: leaving it out keeps what was granted.
             },
         )
         body = response.body
@@ -634,20 +552,15 @@ class ChatGPTSession:
             renewed = replace(
                 credentials,
                 access_token=body["access_token"],
-                # The replacement refresh token: the old one is now spent.
                 refresh_token=body.get("refresh_token") or credentials.refresh_token,
                 token_type=body.get("token_type") or credentials.token_type,
                 expires_in=int(body.get("expires_in") or 0),
-                # Leaving scope out of a refresh answer means "unchanged".
                 scopes=(
                     _scopes(body["scope"]) if "scope" in body else credentials.scopes
                 ),
                 saved_at=self.clock().isoformat(),
                 earliest_refresh_at=body.get("earliest_refresh_at"),
-                # The ID token is kept as it was: it's only ever a hint for
-                # the next sign-in, and the one we have was verified.
             )
-            # All replaced together, in one write.
             self.store.save(renewed)
             if not renewed.plan_usage_allowed:
                 raise PlanUsageDisabled(PLAN_NOT_ALLOWED)
@@ -655,8 +568,6 @@ class ChatGPTSession:
 
         code = _error_code(body)
         if code in REFRESH_TOKEN_DEAD:
-            # This refresh token will never work again: forget the tokens,
-            # keep the registration, so `wren login` can reuse it.
             self.store.save(credentials.signed_out())
             raise SignInRequired(
                 f"Your ChatGPT sign-in has ended ({code}). "
@@ -669,7 +580,6 @@ class ChatGPTSession:
                 f"{self.store.path} and run `wren login` to register again."
             )
         if response.status >= 500 or response.status in (408, 429):
-            # Temporary, probably. The sign-in is kept: try again shortly.
             raise AuthUnavailable(
                 f"Couldn't renew the ChatGPT sign-in just now ({_describe(response)}). "
                 "Your sign-in is kept; try again in a moment."
@@ -679,12 +589,7 @@ class ChatGPTSession:
         )
 
     def sign_out(self, sleep: Callable[[float], None] = time.sleep) -> SignOut:
-        """End the session at OpenAI if possible, then forget the tokens.
-
-        The tokens are forgotten either way: you asked to sign out. Whether
-        OpenAI confirmed it is reported, so you know whether to disconnect
-        Wren in ChatGPT's settings too."""
-        with self.store.locked():  # not while a refresh is half-done
+        with self.store.locked():
             try:
                 saved = self.store.load()
             except CredentialsError as e:
@@ -709,7 +614,6 @@ class ChatGPTSession:
         if not isinstance(endpoint, str) or urlsplit(endpoint).scheme != "https":
             return False, "OpenAI's sign-in configuration had no revocation address"
         problem = ""
-        # A network fault or a 5xx is worth retrying, a little; a refusal isn't.
         for delay in (0, 1, 3):
             sleep(delay)
             try:
@@ -724,7 +628,7 @@ class ChatGPTSession:
             except AuthUnavailable as e:
                 problem = str(e)
                 continue
-            if response.status == 200:  # also the answer for an already-dead token
+            if response.status == 200:
                 return True, ""
             problem = f"OpenAI answered {_describe(response)}"
             if response.status < 500:

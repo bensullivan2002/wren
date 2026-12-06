@@ -45,15 +45,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-# A server's name becomes part of each of its tools' names
-# (`mcp__github__create_issue`), and the providers accept only these
-# characters there. Refusing other names is clearer than rewriting them.
 SERVER_NAME = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
-# The keys a stdio server entry may have. "type" is accepted (as "stdio")
-# because other tools' configs often say it.
 _STDIO_KEYS = {"type", "command", "args", "env", "cwd"}
 
 
@@ -63,8 +58,6 @@ def default_path() -> Path:
 
 @dataclass
 class ServerConfig:
-    """One server to start: a command, as you'd type it, plus its environment."""
-
     name: str
     command: str
     args: list[str] = field(default_factory=list)
@@ -75,12 +68,11 @@ class ServerConfig:
 @dataclass
 class McpConfig:
     servers: list[ServerConfig] = field(default_factory=list)
-    problems: list[str] = field(default_factory=list)  # one line each, for the notice
-    path: Path | None = None  # where it was read from, for /mcp
+    problems: list[str] = field(default_factory=list)
+    path: Path | None = None
 
 
 def load(path: Path | None = None, environ: dict[str, str] | None = None) -> McpConfig:
-    """Read the config file. Never raises: problems come back as messages."""
     path = path if path is not None else default_path()
     environ = environ if environ is not None else dict(os.environ)
     config = McpConfig(path=path)
@@ -148,12 +140,6 @@ def _server(name: str, entry: Any, environ: dict[str, str]) -> ServerConfig:
 
 
 def expand(text: str, environ: dict[str, str]) -> str:
-    """Replace `${NAME}` and `${NAME:-fallback}` with values from the environment.
-
-    An unset variable with no fallback is an error, not an empty string: a
-    server started with an empty token fails later in a far more confusing way.
-    """
-
     def value(match: re.Match[str]) -> str:
         name, fallback = match.group(1), match.group(2)
         if name in environ:

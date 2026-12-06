@@ -35,8 +35,6 @@ NAMESPACED_CALL = {**CALL, "namespace": NAMESPACE}
 
 
 class FakePlan:
-    """A signed-in ChatGPT session: a new token for every request."""
-
     def __init__(self, error=None):
         self.error = error
         self.handed_out = 0
@@ -52,10 +50,6 @@ class FakePlan:
 
 
 def events(final, chunks=(), end="response.completed", items_in_final=False):
-    """A stream shaped like the live plan route's (checked 13 October 2026):
-    each finished item arrives in its own `response.output_item.done`
-    event, and the final event's `output` is EMPTY. `items_in_final` gives
-    the other shape, where the final event carries the items too."""
     out = [SimpleNamespace(type="response.created")]
     out += [SimpleNamespace(type="response.output_text.delta", delta=c) for c in chunks]
     if end:
@@ -89,10 +83,6 @@ class EventStream:
 
 
 class FakePlanClient:
-    """Stands in for openai.OpenAI on the plan route. Each script is the
-    list of events (or an exception) for one request. Records the token
-    each client was made with, and every request."""
-
     def __init__(self, *scripts, models=None):
         self.scripts = list(scripts)
         self.models = models
@@ -148,9 +138,6 @@ def http_error(cls, status, body, request_id="req_1"):
 SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}}
 
 
-# --- The requests ---------------------------------------------------------------------
-
-
 def test_requests_follow_the_plan_routes_rules():
     client = FakePlanClient(events(response([text_item("hi")])))
     history = [
@@ -165,7 +152,7 @@ def test_requests_follow_the_plan_routes_rules():
     )
     request = client.requests[0]
     assert request["store"] is False and request["stream"] is True
-    assert "max_output_tokens" not in request  # refused on this route
+    assert "max_output_tokens" not in request
     assert request["instructions"] == "sys" and request["reasoning"] == {
         "effort": "low"
     }
@@ -183,7 +170,6 @@ def test_requests_follow_the_plan_routes_rules():
     ]
     call = request["input"][1]
     assert call["type"] == "function_call" and call["namespace"] == "wren"
-    # No system-role items: the system prompt goes in `instructions`.
     assert all(item.get("role") != "system" for item in request["input"])
 
 
@@ -207,12 +193,11 @@ def test_a_streamed_turn_and_a_tool_round_trip_run_through_wrens_own_loop():
     second = client.requests[1]["input"]
     assert [item.get("type", "message") for item in second] == [
         "message",
-        "reasoning",  # handed back, sealed
+        "reasoning",
         "function_call",
         "function_call_output",
     ]
     assert second[2]["namespace"] == "wren" and second[3]["output"] == "HI"
-    # A fresh token for every request, and never an API key.
     assert client.tokens == ["tok-1", "tok-2"] and agent.provider.client is None
 
 
@@ -242,12 +227,9 @@ def test_an_incomplete_reply_is_a_partial_reply_not_a_failure():
 
 
 def test_the_reply_is_read_from_the_finished_item_events():
-    # What the live route does, and what the first version missed: the
-    # final event's output is empty, so every reply read as "(no reply)",
-    # and a tool call was never run.
     final = response([REASONING, text_item("Listing."), NAMESPACED_CALL])
     stream = events(final)
-    assert stream[-1].response.output == []  # the fake really has the live shape
+    assert stream[-1].response.output == []
     done = run(plan_provider(FakePlanClient(stream)))[-1]
     assert [type(b).__name__ for b in done.message.content] == [
         "ReasoningBlock",
@@ -264,15 +246,11 @@ def test_items_carried_in_the_final_event_are_read_as_they_are():
 
 
 def test_a_reply_wren_cannot_read_is_an_error_not_silence():
-    # Output tokens were spent, but no item came in any form Wren reads.
     final = response([]).model_copy(update={"output": []})
     stream = [SimpleNamespace(type="response.completed", response=final)]
     error, _ = turn_fails(FakePlanClient(stream))
     assert isinstance(error, PlanRequestError)
     assert "20 tokens" in str(error) and "bug in Wren" in str(error)
-
-
-# --- When it goes wrong: the request stops, and nothing else pays ---------------------
 
 
 def turn_fails(client, plan=None):
@@ -300,7 +278,6 @@ def test_running_out_of_plan_usage_stops_the_turn_and_says_where_to_look():
     assert "usage limit" in shown and "https://chatgpt.com/settings/usage" in shown
     assert "subscription_sharing_usage_limit_exceeded" in shown and "req_1" in shown
     assert "didn't switch to an API key" in shown
-    # The conversation's note carries the first line: what happened.
     assert "usage limit" in agent.messages[-1].text
 
 
@@ -312,7 +289,7 @@ def test_a_limit_that_arrives_after_text_has_streamed_still_stops_the_turn():
     client = FakePlanClient(events(failed, chunks=["Starting"], end="response.failed"))
     error, agent = turn_fails(client)
     assert isinstance(error, PlanRequestError) and "usage limit" in str(error)
-    assert "Starting" in agent.messages[-1].text  # what had streamed is kept
+    assert "Starting" in agent.messages[-1].text
 
 
 def test_an_unsupported_request_names_what_was_refused():
@@ -331,7 +308,6 @@ def test_an_unsupported_request_names_what_was_refused():
 
 
 def test_a_refusal_before_the_request_starts_shows_its_detail():
-    # Admission can refuse with only {"detail": ...}: no code to go on.
     refused = http_error(
         openai.AuthenticationError, 401, {"detail": "direct use not permitted"}
     )
@@ -374,9 +350,6 @@ def test_a_sign_in_problem_stops_the_request_before_anything_is_sent():
     assert client.tokens == [] and client.requests == []
 
 
-# --- Models, prices, and who pays ----------------------------------------------------
-
-
 def test_models_come_from_the_accounts_own_list_in_its_order():
     listed = {
         "models": [
@@ -409,9 +382,6 @@ def test_the_api_key_route_is_unchanged():
     assert provider.prices() is not None
 
 
-# --- Choosing the route: once, explicitly ----------------------------------------------
-
-
 def test_the_route_comes_from_the_flag_or_the_environment_and_defaults_to_the_key():
     assert Config.load(env={}).auth == API_KEY
     assert Config.load(env={"WREN_OPENAI_AUTH": "chatgpt"}).auth == CHATGPT
@@ -424,7 +394,6 @@ def test_the_route_comes_from_the_flag_or_the_environment_and_defaults_to_the_ke
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """An empty home folder, so the real ~/.wren/auth is never read."""
     monkeypatch.setenv("HOME", str(tmp_path))
     return tmp_path
 
@@ -432,7 +401,7 @@ def home(tmp_path, monkeypatch):
 def test_without_a_sign_in_the_plan_route_says_how_to_sign_in(
     home, monkeypatch, capsys
 ):
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")  # there, but not used
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
     with pytest.raises(SignInRequired, match="wren login"):
         make_provider("openai", "gpt-6-luna", auth=CHATGPT)
     assert cli.main(["--provider", "openai", "--auth", "chatgpt"]) == 1
@@ -450,7 +419,6 @@ def test_switching_provider_keeps_the_route_it_started_with(home, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
     agent = Agent(FakeProvider(["hi"]), "sys", 100, auth=CHATGPT)
 
-    # Not signed in: the switch fails, and the API key isn't used instead.
     note, ok = switch_provider(agent, "openai")
     assert not ok and "wren login" in note and agent.provider.name == "fake"
     assert any("needs `wren login`" in label for label, _ in provider_choices(agent))

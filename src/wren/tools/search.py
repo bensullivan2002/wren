@@ -32,8 +32,6 @@ class Search(Tool):
             ".",
             description="File or folder to search, relative to the working directory.",
         )
-        # `str | None` with a default of None is how you say "optional, and
-        # there's no sensible value to assume" (unlike `path`, which has one).
         include: str | None = Field(
             None,
             description="Only search files whose name matches this glob, e.g. '*.py'.",
@@ -100,9 +98,8 @@ def _candidates(base: Path, ctx: ToolContext) -> Iterator[Path]:
 
 def _searchable(ctx: ToolContext, path: Path) -> bool:
     try:
-        # A symlink inside the project could point anywhere: check where it lands.
         if not path.is_file() or not is_inside(ctx, path):
             return False
         return path.stat().st_size <= MAX_FILE_BYTES and not is_binary(path)
-    except OSError:  # unreadable, or a broken symlink
+    except OSError:
         return False

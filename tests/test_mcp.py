@@ -34,12 +34,7 @@ from wren.tools.mcp_tool import REASON, McpTool, render, tools_for
 DEMO = Path(__file__).with_name("mcp_demo_server.py")
 
 
-# --- Test doubles -------------------------------------------------------------
-
-
 class FakeCaller:
-    """Stands in for McpServers: records calls, returns a canned result."""
-
     def __init__(self, result=None, error=None):
         self.calls = []
         self.result = result or CallToolResult(
@@ -65,8 +60,6 @@ def info(name="create_issue", schema=None, description="Create an issue."):
 
 
 class Recorder:
-    """A permission asker that remembers every question and gives a fixed answer."""
-
     def __init__(self, decision=Decision.ALLOW):
         self.decision = decision
         self.asked = []
@@ -81,9 +74,6 @@ def registry_with(tool, decision=Decision.ALLOW, auto=False):
     permissions = Permissions(asker)
     permissions.auto = auto
     return ToolRegistry([tool], permissions=permissions), asker
-
-
-# --- The config file ----------------------------------------------------------
 
 
 def write(tmp_path, data):
@@ -162,9 +152,6 @@ def test_broken_json_is_a_problem_not_a_crash(tmp_path):
     assert config.servers == [] and "isn't valid JSON" in config.problems[0]
 
 
-# --- Wrapping a server's tool -------------------------------------------------
-
-
 def test_the_model_sees_the_servers_schema_plus_a_reason():
     spec = McpTool("github", info(), FakeCaller()).spec()
 
@@ -194,7 +181,6 @@ def test_a_call_asks_with_the_reason_first_and_the_arguments_underneath():
     assert json.loads(request.detail) == {"title": "Bug"}
     assert request.contained is False
     assert "create_issue" in request.title and "github" in request.title
-    # The server never sees wren_reason.
     assert caller.calls == [("github", "create_issue", {"title": "Bug"})]
     assert result.content == "ok" and not result.is_error
 
@@ -220,7 +206,7 @@ def test_always_covers_that_one_tool_for_the_session():
     registry.run("mcp__github__create_issue", {"title": "b", REASON: "x"})
     registry.run("mcp__github__close_issue", {"title": "c", REASON: "x"})
 
-    assert len(asker.asked) == 2  # once for create_issue, once for close_issue
+    assert len(asker.asked) == 2
     assert len(caller.calls) == 3
 
 
@@ -294,11 +280,8 @@ def test_names_are_made_safe_and_clashes_and_long_names_are_skipped():
     tools, skipped = tools_for("s", infos, FakeCaller(), taken)
 
     assert [t.name for t in tools] == ["mcp__s__with_dot"]
-    assert tools[0].tool_name == "with.dot"  # what the server is asked for
+    assert tools[0].tool_name == "with.dot"
     assert len(skipped) == 2
-
-
-# --- Results as text ----------------------------------------------------------
 
 
 def test_text_blocks_are_joined():
@@ -329,9 +312,6 @@ def test_structured_content_is_used_when_there_is_no_text():
     assert json.loads(
         render(CallToolResult(content=[], structured_content={"n": 5}))
     ) == {"n": 5}
-
-
-# --- How a call looks in the transcript, and /mcp -----------------------------
 
 
 def test_a_call_reads_as_the_models_reason():
@@ -372,9 +352,6 @@ def test_mcp_command_shows_each_server_and_where_its_facts_come_from(tmp_path):
     assert "MCP server 'x' skipped: bad" in text
 
 
-# --- In the agent loop --------------------------------------------------------
-
-
 def test_an_mcp_tool_in_a_turn_leaves_a_valid_history():
     caller = FakeCaller()
     registry = ToolRegistry(
@@ -395,9 +372,6 @@ def test_an_mcp_tool_in_a_turn_leaves_a_valid_history():
     assert history_problems(agent.messages) == []
 
 
-# --- A real server, over stdio ------------------------------------------------
-
-
 @pytest.fixture
 def demo(tmp_path):
     servers = McpServers(log_dir=tmp_path)
@@ -410,7 +384,7 @@ def test_a_real_server_starts_and_lists_its_tools(demo):
     [status] = demo.statuses
     assert status.running, status.error
     assert {tool.name for tool in status.tools} == {"add", "fail", "slow", "pid"}
-    assert status.protocol_version  # whichever version the two sides agreed
+    assert status.protocol_version
 
 
 def test_a_real_server_runs_a_tool(demo):
@@ -433,7 +407,6 @@ def test_a_slow_call_stops_when_asked(demo):
             should_stop=lambda: time.monotonic() - started > 0.5,
         )
     assert time.monotonic() - started < 5
-    # The server is still usable afterwards.
     assert render(demo.call("demo", "add", {"a": 1, "b": 1})) == "2"
 
 
@@ -463,7 +436,7 @@ def test_closing_stops_the_server_process(tmp_path):
     pid = int(render(servers.call("demo", "pid", {})))
     servers.close()
     with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)  # signal 0 checks a process exists, without touching it
+        os.kill(pid, 0)
     with pytest.raises(McpCallError, match="isn't running"):
         servers.call("demo", "add", {"a": 1, "b": 1})
 

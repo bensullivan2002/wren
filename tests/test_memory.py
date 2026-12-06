@@ -20,7 +20,6 @@ def home(tmp_path):
 
 @pytest.fixture
 def repo(tmp_path):
-    """A git repository with a subfolder: repo/services/api."""
     root = tmp_path / "repo"
     (root / ".git").mkdir(parents=True)
     (root / "services" / "api").mkdir(parents=True)
@@ -61,7 +60,6 @@ def test_each_kind_loads_and_is_announced_without_the_other(
 def test_both_kinds_are_found_from_most_general_to_most_specific(repo, home):
     (home / ".wren").mkdir()
     (home / ".wren" / "WREN.md").write_text("Be brief.\n")
-    # Personal memory is intentionally not part of this feature.
     (home / ".wren" / "MEMORY.md").write_text("Not loaded.\n")
     cwd = repo / "services" / "api"
     for folder in (repo, repo / "services", cwd):
@@ -273,7 +271,7 @@ def test_remember_creates_memory_in_working_directory_and_preserves_all_steering
     assert path == repo / "MEMORY.md"
     assert path.read_text() == "# Notes for Wren\n\n- tests live in spec/\n"
     assert all(path.read_bytes() == b"# Instructions\r\nUntouched" for path in paths)
-    assert memory.files == []  # the loaded snapshot hasn't changed
+    assert memory.files == []
 
 
 def test_remember_does_not_write_ancestor_memory(repo, home):
@@ -299,7 +297,7 @@ def test_remember_appends_preserving_contents_and_newline_style(
 ):
     path = repo / "MEMORY.md"
     memory = Memory(repo, home)
-    path.write_bytes(text)  # file appeared after load
+    path.write_bytes(text)
     assert memory.remember("note") == path
     assert path.read_bytes() == expected
 
@@ -316,7 +314,7 @@ def test_commands_show_separate_loaded_groups_and_actual_write_target(repo, home
     saved = run_command(agent, "/remember tests live in spec/", memory=memory)
     assert "Added to MEMORY.md" in saved.text and "next conversation" in saved.text
     assert (repo / "AGENTS.md").read_text() == "Run make check.\n"
-    assert not (repo / "WREN.md").exists()  # AGENTS.md remains active
+    assert not (repo / "WREN.md").exists()
     assert "No memory files are loaded." in memory.describe()
     memory.load()
     assert "MEMORY.md  (3 lines)" in run_command(agent, "/memory", memory=memory).text

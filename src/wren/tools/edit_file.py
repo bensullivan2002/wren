@@ -38,7 +38,7 @@ from wren.tools.files import (
 )
 from wren.tools.permissions import FileChange, PermissionRequest
 
-CONTEXT_LINES = 3  # lines shown either side of the change in the result
+CONTEXT_LINES = 3
 
 
 class EditFile(Tool):
@@ -66,9 +66,6 @@ class EditFile(Tool):
         )
 
     def permission(self, args: Input, ctx: ToolContext) -> PermissionRequest:
-        # Working out the edit here, before asking, does two jobs: an edit
-        # that can't succeed fails now instead of bothering the user, and
-        # the user is shown the real diff rather than the model's arguments.
         plan = self._plan(args, ctx)
         contained = not runs_by_itself(ctx, plan.path)
         return PermissionRequest(
@@ -81,14 +78,10 @@ class EditFile(Tool):
         )
 
     def run(self, args: Input, ctx: ToolContext) -> ToolResult:
-        # Planned again from scratch, on purpose. The user may have taken a
-        # while to answer, and the file could have changed in the meantime;
-        # this way we edit the file as it is now, or fail if it no longer fits.
+        # D156: planned again: the file may have changed while you decided.
         plan = self._plan(args, ctx)
         write_text(plan.path, plan.after, plan.newline)
 
-        # Show the model the result, so it can check its work without
-        # spending another call on read_file.
         lines = plan.after.splitlines()
         first = max(plan.line - CONTEXT_LINES, 1)
         last = min(plan.line + args.new_string.count("\n") + CONTEXT_LINES, len(lines))
@@ -140,15 +133,13 @@ class EditFile(Tool):
 
 @dataclass
 class _Plan:
-    """A worked-out edit: everything needed to show it, and to carry it out."""
-
     path: Path
-    name: str  # the path as shown to the model and the user
-    before: str  # the file's text now
-    after: str  # ...and as it will be
-    newline: str  # the file's own line ending, to write it back with
-    count: int  # how many replacements
-    line: int  # the line the first one starts on
+    name: str
+    before: str
+    after: str
+    newline: str
+    count: int
+    line: int
 
     @property
     def change(self) -> FileChange:
@@ -156,7 +147,6 @@ class _Plan:
 
 
 def _lines_of(text: str, needle: str, limit: int = 5) -> str:
-    """The line numbers where `needle` starts: "12, 40, 97"."""
     found, start = [], 0
     while (index := text.find(needle, start)) != -1:
         found.append(text[:index].count("\n") + 1)

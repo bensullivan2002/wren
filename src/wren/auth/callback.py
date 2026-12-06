@@ -31,7 +31,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
-HOST = "127.0.0.1"  # not "localhost": the docs require the address itself
+# D153: the address itself, not localhost, as OpenAI's docs require.
+HOST = "127.0.0.1"
 PREFERRED_PORT = 1455
 CALLBACK_PATH = "/auth/callback"
 
@@ -53,19 +54,17 @@ class CallbackServer:
         except OSError as e:
             if e.errno != errno.EADDRINUSE:
                 raise
-            self._server = _Server((HOST, 0), _Handler)  # 0: any free port
-        self._server.timeout = 0.5  # how long each wait lasts, so we can give up
+            self._server = _Server((HOST, 0), _Handler)
+        self._server.timeout = 0.5
 
     @property
     def redirect_uri(self) -> str:
         return f"http://{HOST}:{self._server.server_port}{CALLBACK_PATH}"
 
     def wait(self, timeout: float) -> dict[str, str] | None:
-        """The parameters of the browser's return visit, or None if it
-        didn't come within `timeout` seconds. Ctrl-C stops the wait."""
         deadline = time.monotonic() + timeout
         while self._server.answer is None and time.monotonic() < deadline:
-            self._server.handle_request()  # one request, or none in 0.5s
+            self._server.handle_request()
         return self._server.answer
 
     def close(self) -> None:
@@ -84,16 +83,12 @@ class _Server(HTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        # Only _Server installs this handler. Keep the base class's mutable
-        # `server` type intact, and narrow it where we use our extra field.
         server = cast(_Server, self.server)
         address = urlsplit(self.path)
         if address.path != CALLBACK_PATH:
-            # A browser also asks for /favicon.ico, say. Not the answer.
             self.send_error(404)
             return
-        if server.answer is None:  # the first answer is the one used
-            # parse_qs gives each name a list of values; one is all we need.
+        if server.answer is None:
             params = parse_qs(address.query, keep_blank_values=True)
             server.answer = {name: values[0] for name, values in params.items()}
         body = PAGE.encode()
@@ -104,7 +99,6 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # D153: silent, because the request line carries the authorization code.
     def log_message(self, format: str, *args: object) -> None:
-        # Normally every request is printed, address and all. The address
-        # holds the authorization code, so nothing is printed.
         pass

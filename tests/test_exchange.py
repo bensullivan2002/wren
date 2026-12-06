@@ -11,8 +11,6 @@ from wren.exchange import CACHE_FILE, ExchangeRate, Rate
 
 
 class Bank:
-    """Plays Frankfurter: answers with `rate`, or raises `error`, and counts calls."""
-
     def __init__(self, rate="0.75555", date="2026-10-09", error=None):
         self.rate, self.date, self.error, self.calls = rate, date, error, 0
 
@@ -33,7 +31,7 @@ class Today:
 
 def test_with_no_saved_rate_there_is_none_until_a_lookup(tmp_path):
     exchange = ExchangeRate(tmp_path, Bank(), Today())
-    assert exchange.gbp_per_usd is None  # so the footer shows dollars
+    assert exchange.gbp_per_usd is None
     assert exchange.claim_lookup()
     assert exchange.look_up() == Rate(Decimal("0.75555"), "2026-10-09", "2026-10-12")
     assert exchange.gbp_per_usd == Decimal("0.75555")
@@ -45,10 +43,10 @@ def test_the_rate_is_saved_and_reused_all_day(tmp_path):
     assert first.claim_lookup()
     first.look_up()
     saved = json.loads((tmp_path / CACHE_FILE).read_text())
-    assert saved["gbp_per_usd"] == "0.75555"  # a string, so no float rounding
+    assert saved["gbp_per_usd"] == "0.75555"
     assert saved["looked_up_on"] == "2026-10-12" and saved["rate_date"] == "2026-10-09"
 
-    later = ExchangeRate(tmp_path, bank, today)  # Wren opened again, same day
+    later = ExchangeRate(tmp_path, bank, today)
     assert later.gbp_per_usd == Decimal("0.75555")
     assert not later.claim_lookup()
     assert bank.calls == 1
@@ -60,7 +58,7 @@ def test_a_new_day_brings_a_new_lookup(tmp_path):
     assert exchange.claim_lookup()
     exchange.look_up()
 
-    today.day = "2026-10-13"  # still open after midnight
+    today.day = "2026-10-13"
     bank.rate, bank.date = "0.76", "2026-10-12"
     assert exchange.claim_lookup()
     exchange.look_up()
@@ -70,16 +68,14 @@ def test_a_new_day_brings_a_new_lookup(tmp_path):
 
 def test_a_failed_lookup_keeps_the_last_rate_and_waits_until_tomorrow(tmp_path):
     bank, today = Bank(), Today("2026-10-11")
-    ExchangeRate(tmp_path, bank, today).look_up()  # yesterday's, saved
+    ExchangeRate(tmp_path, bank, today).look_up()
 
     today.day = "2026-10-12"
     bank.error = OSError("no network")
     exchange = ExchangeRate(tmp_path, bank, today)
     assert exchange.claim_lookup()
-    assert exchange.look_up().gbp_per_usd == Decimal(
-        "0.75555"
-    )  # yesterday's still shown
-    assert not exchange.claim_lookup()  # one try a day, not one every ten seconds
+    assert exchange.look_up().gbp_per_usd == Decimal("0.75555")
+    assert not exchange.claim_lookup()
     assert bank.calls == 2
 
 

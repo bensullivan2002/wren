@@ -23,8 +23,6 @@ AMBER = "#E6B17C"
 INK = "#252A2E"
 PAPER = "#F3EEE5"
 
-# Transparent pixels are dots; solid pixels are hashes. The eye and wing
-# are holes, not a second colour, so the mark also works in monochrome.
 PIXELS = (
     "................",
     "..##............",
@@ -44,8 +42,6 @@ PIXELS = (
     "................",
 )
 
-# One compound path: outline, eye, and >-shaped wing. Even-odd fill makes
-# both details transparent, including on coloured backgrounds.
 BIRD = (
     "M7 7 L18 12 L28 29 C31 27 34 24 35 21 "
     "C35 14 39 9 46 9 C52 9 56 13 56 19 L62 23 L55 27 "
@@ -55,16 +51,14 @@ BIRD = (
     "M26 32 H30 L38 39 L30 46 H26 L33 39 Z"
 )
 
-# Custom lowercase lettering, drawn as paths rather than an installed
-# font. These rounded strokes stay editable and render the same on GitHub.
 LETTERS = (
-    "M4 0 L14 36 L24 13 L34 36 L44 0",  # w
-    "M62 36 V0 M62 14 C62 3 70 -1 80 0",  # r
+    "M4 0 L14 36 L24 13 L34 36 L44 0",
+    "M62 36 V0 M62 14 C62 3 70 -1 80 0",
     (
         "M92 18 H124 C124 6 118 0 108 0 C97 0 90 7 90 18 "
         "C90 30 97 36 108 36 C115 36 120 33 124 29"
-    ),  # e
-    "M142 36 V0 M142 14 C142 -5 176 -5 176 14 V36",  # n
+    ),
+    "M142 36 V0 M142 14 C142 -5 176 -5 176 14 V36",
 )
 
 
@@ -103,8 +97,6 @@ def pixel_rects(colour: str) -> str:
 
 
 def terminal() -> str:
-    # A terminal cell is roughly twice as tall as it is wide. Two square
-    # pixels per cell keep the bird's proportions: top/bottom/both/neither.
     blocks = {
         (False, False): " ",
         (True, False): "▀",
@@ -124,8 +116,6 @@ def terminal() -> str:
 
 
 def ascii_mark() -> str:
-    # Two columns per pixel compensate for cell proportions without Unicode.
-    # Omit the empty top/bottom border rows, and never emit trailing spaces.
     rows = (
         "".join("##" if cell == "#" else "  " for cell in row).rstrip()
         for row in PIXELS
@@ -134,7 +124,6 @@ def ascii_mark() -> str:
 
 
 def png(size: int) -> bytes:
-    """Encode a transparent RGBA PNG at an integer scale, with no smoothing."""
     if size < 16 or size % 16:
         raise ValueError("pixel PNG sizes must be positive multiples of 16")
     colour = bytes.fromhex(COPPER[1:]) + b"\xff"
@@ -165,7 +154,6 @@ def png(size: int) -> bytes:
 
 
 def preview() -> str:
-    """A self-contained contact sheet: real-size icons on light and dark."""
     parts = [
         '  <rect width="960" height="520" fill="#FCFAF6"/>',
         '  <rect x="480" width="480" height="520" fill="#1D2226"/>',
@@ -188,8 +176,6 @@ def preview() -> str:
             parts.append(
                 f'  <g transform="translate({x + offset} 242) scale({size / 16:g})">{pixel_rects(accent)}</g>'
             )
-        # The terminal preview uses square cells rather than depending on a
-        # browser's block-glyph font. It shows the exact same 16x16 grid.
         parts.append(
             f'  <g transform="translate({x + 32} 370) scale(7)">{pixel_rects(accent)}</g>'
         )
@@ -239,8 +225,6 @@ def main() -> int:
     )
     args = parser.parse_args()
     outputs = {HERE / name: content for name, content in artifacts().items()}
-    # Installed apps cannot reach the repo's docs. Bundle the same mark in
-    # the Python package, and keep it in sync through this generator.
     outputs[HERE.parent.parent / "src" / "wren" / "wren-terminal.txt"] = outputs[
         HERE / "wren-terminal.txt"
     ]

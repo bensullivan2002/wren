@@ -118,7 +118,6 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def run_auth_command(command: str) -> int:
-    # Imported only here: Wren with an API key never loads any of it.
     from wren.auth import cli as auth_cli
 
     if command == "login":
@@ -132,9 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.command:
         return run_auth_command(args.command)
-    defaults = (
-        UserDefaults()
-    )  # ~/.wren/settings.json: what was chosen with Enter in the pickers
+    defaults = UserDefaults()
     try:
         config = Config.load(
             user=defaults,
@@ -147,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             auth=args.auth,
             auto=args.auto,
         )
-    except ValueError as e:  # a setting in the environment that makes no sense
+    except ValueError as e:
         print(f"wren: {e}", file=sys.stderr)
         return 1
 
@@ -171,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
             provider = make_provider(
                 config.provider, config.model, config.effort, auth=config.auth
             )
-        except ChatGPTAuthError as e:  # not signed in, or plan usage not allowed
+        except ChatGPTAuthError as e:
             print(f"wren: {e}", file=sys.stderr)
             return 1
     else:
@@ -190,17 +187,13 @@ def main(argv: list[str] | None = None) -> int:
         )
     finally:
         if servers is not None:
-            servers.close()  # stops every server process; Wren never leaves one behind
+            servers.close()
 
 
 def start_mcp_servers(taken: set[str]) -> tuple[McpServers | None, list[Tool], str]:
-    """Start the servers in ~/.wren/mcp.json. Returns them (None if there's
-    no config at all), their tools, and a startup notice saying what happened."""
     config = mcp_config.load()
     if not config.servers and not config.problems:
         return None, [], ""
-    # Imported only now: the MCP SDK takes a noticeable moment to load, and
-    # most sessions don't use it.
     from wren.mcp_servers import McpServers
     from wren.tools.mcp_tool import tools_for
 
@@ -245,8 +238,6 @@ def run_front_end(
     memory = Memory(root)
 
     def system_prompt() -> str:
-        # Called now, and again whenever the conversation is cleared, so
-        # steering or memory edits are picked up by the next conversation.
         memory.load()
         return build_system_prompt(root, memory=memory.render())
 
@@ -260,12 +251,9 @@ def run_front_end(
         auth=config.auth,
     )
 
-    # From here on, every message is written to a session file as it's added.
     sessions = SessionStore(root, provider.name, provider.model, effort=provider.effort)
     agent.journal = sessions
     notice = ""
-    # `--resume` alone opens the same list that /resume shows, and the front
-    # end does that once it's running. `--resume ID` needs no choosing.
     choose_session = args.resume == ""
     if args.resume:
         try:
@@ -283,14 +271,9 @@ def run_front_end(
             auto_notice += (
                 " No sandbox is available: every command still asks for approval."
             )
-        # Both front ends already display startup notices. Keep any resume
-        # result too, without adding either notice to the model's history.
         notice = "\n".join(part for part in (notice, auto_notice) if part)
     notice = "\n".join(part for part in (notice, mcp_notice) if part)
 
-    # A full-screen app needs a real terminal at both ends. When input or
-    # output is a pipe or a file (`echo hi | wren`, the tests), fall back to
-    # the plain REPL, which only needs lines of text.
     if args.plain or not (sys.stdin.isatty() and sys.stdout.isatty()):
         repl = Repl(
             agent,
@@ -300,17 +283,12 @@ def run_front_end(
             choose_session=choose_session,
             defaults=defaults,
         )
-        # The one loop in the wiring: tools need to ask the user, and the
-        # front end is the part that talks to the user. Until this line,
-        # Permissions has nobody to ask, and so refuses everything.
         permissions.ask = repl.ask_permission
         repl.run()
     else:
-        # Imported here so that plain mode never loads Textual at all.
         from wren.exchange import ExchangeRate
         from wren.tui import WrenApp
 
-        # Wires itself to the same hooks in its __init__.
         WrenApp(
             agent,
             memory,
