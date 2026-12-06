@@ -28,7 +28,7 @@ from wren.messages import (
 from wren.providers import make_provider
 from wren.providers.fake import FakeProvider
 from wren.providers.openai import OpenAIProvider
-from wren.providers.openai_plan import NAMESPACE, PlanRequestError
+from wren.providers.openai_plan import NAMESPACE, PlanRequestError, make_client
 from wren.tools import ToolRegistry
 
 NAMESPACED_CALL = {**CALL, "namespace": NAMESPACE}
@@ -434,3 +434,7 @@ def test_auth_status_from_the_command_line(home, capsys):
     assert cli.main(["auth-status"]) == 0
     shown = capsys.readouterr().out
     assert "ben@example.com" in shown and CLIENT in shown and "at-1" not in shown
+
+
+def test_the_plan_client_never_retries_by_itself():
+    assert make_client("token").max_retries == 0

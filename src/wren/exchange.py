@@ -49,7 +49,6 @@ def fetch_rate() -> tuple[Decimal, str]:
     request = urllib.request.Request(RATE_URL, headers={"User-Agent": "wren"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # noqa: S310 - a fixed https URL
         data = json.load(response)
-    # D160: str() first, so a float's binary error isn't carried into the Decimal.
     return Decimal(str(data["rates"]["GBP"])), str(data["date"])
 
 

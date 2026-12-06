@@ -25,7 +25,7 @@ from wren import mcp_config
 from wren.agent import Agent
 from wren.commands import plain_call, run_command
 from wren.mcp_config import ServerConfig
-from wren.mcp_servers import McpCallError, McpServers, ServerStatus
+from wren.mcp_servers import McpCallError, McpServers, ServerStatus, describe
 from wren.messages import Message, TextBlock, ToolUseBlock, history_problems
 from wren.providers.fake import FakeProvider
 from wren.tools import Decision, Permissions, ToolRegistry, default_tools
@@ -451,3 +451,24 @@ def test_the_fake_model_can_call_an_mcp_tool_for_the_offline_demo():
         "b": 3,
         REASON: "Use the MCP tool you named after 'mcp'.",
     }
+
+
+def test_a_server_that_times_out_by_itself_is_not_reported_as_too_slow(
+    tmp_path, monkeypatch
+):
+    async def fails_at_once(self, config, status, errlog, ready):
+        ready.set_exception(TimeoutError("its handshake timed out"))
+
+    monkeypatch.setattr(McpServers, "_serve", fails_at_once)
+    with McpServers(log_dir=tmp_path) as servers:
+        servers.start([ServerConfig("quick", "anything")], timeout=30)
+        assert servers.statuses[0].error == "its handshake timed out"
+
+
+def test_an_error_inside_an_exception_group_is_described_by_itself():
+    try:
+        from builtins import ExceptionGroup
+    except ImportError:
+        from exceptiongroup import ExceptionGroup
+    group = ExceptionGroup("unhandled errors in a TaskGroup", [ValueError("boom")])
+    assert describe(group) == "boom"

@@ -138,7 +138,6 @@ class McpServers:
             self._tasks.append(task)
             waiting.append((status, ready, task))
 
-        # D159: wait(), not result(timeout=...): since 3.11 a server's own TimeoutError would look like ours.
         concurrent.futures.wait([ready for _, ready, _ in waiting], timeout=timeout)
         for status, ready, task in waiting:
             if not ready.done():
@@ -197,7 +196,6 @@ class McpServers:
                 f"The MCP server {server!r} isn't running, so its tools can't be used this session."
             )
         future = self._portal.start_task_soon(_call, client, tool, arguments, timeout)
-        # D159: short slices, so Escape can cancel the call.
         while not concurrent.futures.wait([future], timeout=POLL_SECONDS).done:
             if should_stop():
                 future.cancel()
@@ -260,7 +258,6 @@ async def _call(
 
 
 def describe(error: BaseException) -> str:
-    # D159: by shape, not class: ExceptionGroup is built in only from Python 3.11.
     inner: Any = getattr(error, "exceptions", None)
     while (
         isinstance(inner, tuple)

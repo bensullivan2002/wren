@@ -55,7 +55,6 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 PROTECTED = (".git", ".envrc", ".vscode", ".idea", ".claude", ".codex")
 
 _PROTECTED_BELOW = (
-    # D157: `(/|$)` stops `.git` matching `.github` or `.gitignore`.
     "/(.*/)?(" + "|".join(re.escape(name) for name in PROTECTED) + ")(/|$)"
 )
 
@@ -89,7 +88,6 @@ def temp_dirs() -> list[str]:
 
 
 def _params(root: Path) -> dict[str, str]:
-    # D157: Seatbelt matches real paths: /tmp is really /private/tmp.
     real = os.path.realpath
     home = Path.home()
     params = {"ROOT": real(root)}

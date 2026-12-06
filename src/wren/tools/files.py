@@ -32,7 +32,6 @@ IGNORED_DIRS = frozenset(
 
 
 def resolve(ctx: ToolContext, path: str) -> Path:
-    # D156: resolve() before the check, so `..` and symlinks can't escape the root.
     candidate = (ctx.root / path).resolve()
     if not candidate.is_relative_to(ctx.root):
         raise ToolError(

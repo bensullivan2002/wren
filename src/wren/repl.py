@@ -71,8 +71,8 @@ dim, bold, red, green, cyan, yellow = (
     _style("33"),
 )
 
-# D161: \001 and \002 tell readline the escape codes take no space.
-PROMPT = "\001\033[1;36m\002›\001\033[0m\002 " if _COLOR else "> "
+COLOR_PROMPT = "\001\033[1;36m\002›\001\033[0m\002 "
+PROMPT = COLOR_PROMPT if _COLOR else "> "
 
 MAX_DETAIL_LINES = 40
 

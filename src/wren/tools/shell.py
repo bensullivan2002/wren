@@ -178,7 +178,6 @@ class Shell(Tool):
         return ToolResult(content, summary=size)
 
 
-# D157: permission() and run() both decide with this, so what you're asked about is what runs.
 def _sandboxed(args: Shell.Input) -> bool:
     return sandbox.available() and not args.outside_sandbox
 
@@ -265,7 +264,6 @@ def _read_output(pipe: IO[str], head_limit: int | None) -> str:
 def _kill(process: subprocess.Popen, posix: bool) -> None:
     try:
         if posix:
-            # D157: the whole group: killing only the shell leaves its children holding the pipe.
             os.killpg(process.pid, signal.SIGKILL)
         else:
             process.kill()

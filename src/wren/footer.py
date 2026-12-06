@@ -282,7 +282,6 @@ def fit(groups: list[list[Part]], width: int) -> Text:
     return row
 
 
-# D161: styled separators, not Text(style=...).join, which would dim the whole row.
 def _join(groups: list[list[Part]]) -> Text:
     group_texts = [
         Text.assemble((" · ", "dim")).join(part.text for part in group)
@@ -338,7 +337,6 @@ def git_state(root: Path) -> GitState | None:
             [  # noqa: S607 - git from the PATH, as in your terminal
                 "git",
                 "-c",
-                # D161: no program named in the repository's config, and no index lock (below).
                 "core.fsmonitor=false",
                 "status",
                 "--porcelain=v2",

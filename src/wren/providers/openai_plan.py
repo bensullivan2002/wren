@@ -42,7 +42,6 @@ NAMESPACE_DESCRIPTION = "Wren's tools, for working in the user's project."
 
 
 def make_client(access_token: str) -> openai.OpenAI:
-    # D155: no retries: a 429 on this route is a usage limit, so stop.
     return openai.OpenAI(api_key=access_token, base_url=BASE_URL, max_retries=0)
 
 
@@ -91,7 +90,6 @@ def read_stream(events: Any) -> Generator[TextDelta, None, Any]:
         kind = getattr(event, "type", None)
         if kind == "response.output_text.delta":
             yield TextDelta(event.delta)
-        # D131: this route's final event has an empty output, so items are collected here.
         elif kind == "response.output_item.done":
             done[event.output_index] = event.item
         elif kind in ("response.completed", "response.incomplete"):

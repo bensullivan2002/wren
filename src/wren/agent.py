@@ -163,7 +163,6 @@ class Agent:
         self._add(Message.user(user_text))
         try:
             finished = yield from self._loop()
-        # D150: BaseException, so Ctrl-C and the UI closing the turn are tidied too.
         except BaseException as stopped_by:
             self._close_unfinished_turn(stopped_by)
             raise
@@ -235,7 +234,6 @@ class Agent:
             self._add(reply)
             self._partial_text = ""
 
-            # D150: not stop_reason: a reply cut off by max_tokens can still hold a tool request.
             if not reply.tool_uses:
                 return TurnFinished(turn_usage, step)
 

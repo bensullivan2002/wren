@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import pytest
 
 from wren.config import API_KEYS, DEFAULT_MODEL, Config
 from wren.prompts import build_system_prompt
+from wren.repl import COLOR_PROMPT
 from wren.settings import UserDefaults
 from wren.tools import sandbox
 
@@ -469,3 +471,9 @@ def test_system_prompt_describes_the_environment():
     prompt = build_system_prompt(cwd=Path("/tmp/project"), today=date(2026, 10, 11))
     assert "Working directory: /tmp/project" in prompt
     assert "Today's date: 2026-10-11" in prompt
+
+
+def test_the_coloured_prompt_tells_readline_its_escape_codes_take_no_space():
+    codes = re.findall(r"\x1b\[[0-9;]*m", COLOR_PROMPT)
+    assert codes
+    assert all(f"\x01{code}\x02" in COLOR_PROMPT for code in codes)

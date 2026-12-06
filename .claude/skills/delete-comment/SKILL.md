@@ -66,9 +66,11 @@ new decision, append a numbered entry in the log's format: `### Dnnn. Title`, a 
 Write only what the code and history support; never invent a reason. If you can't
 reconstruct one, leave the comment and say so.
 
-**Pointers.** Where losing the reason could invite a regression, replace the
-comment with one line: `# Dnnn: <the reason, in a few words>.` That is still a
-comment: it stays in the baseline. Use these sparingly.
+**Tests, not pointers.** Where changing the choice could cause a regression,
+make that change and run the module's tests. If nothing fails, write a test that
+does, then check that it fails with the change in place (D164). Only if a test
+can't do it (it would hang, or the thing is configuration) replace the comment
+with one line, `# Dnnn: <the reason, in a few words>.`, which stays in the baseline.
 
 **Deleting.** Watch the syntax around a deletion: a docstring that is a function's
 whole body becomes `...` (a class's, `pass`), and an inline comment leaves code
