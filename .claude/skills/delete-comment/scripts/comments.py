@@ -470,7 +470,7 @@ FILENAMES = {
 # Matched against the raw comment and against it with its delimiters stripped.
 DIRECTIVES = re.compile(
     r"^#!|^\{-#|^//\s*go:|^//\s*\+build|^#\s*(syntax|escape|check)\s*=|^///\s*<reference\b|-\*-.*-\*-|^(vi|vim|ex):\s"
-    r"|coding[:=]\s*[\w.-]+|\bnoqa\b|type:\s*ignore|\b(pylint|pyright|mypy|isort|ruff|flake8|bandit|pyre)\s*:|fmt:\s*(off|on|skip)"
+    r"|coding[:=]\s*[\w.-]+|\bnoqa\b|type:\s*ignore|\b(pylint|pyright|pyrefly|mypy|isort|ruff|flake8|bandit|pyre)\s*:|fmt:\s*(off|on|skip)"
     r"|eslint-(disable|enable)|^eslint\s|@ts-(ignore|expect-error|nocheck|check)\b|prettier-ignore|biome-ignore|deno-lint-ignore"
     r"|(istanbul|c8|v8) ignore|@vite-ignore|webpack[A-Z]\w*\s*:|@jsx\w*\b|@flow\b|^jshint\b|^/\*\s*(global|exported)\s"
     r"|\bnolint\b|NOLINT|clang-format\s+(on|off)|rubocop:|frozen_string_literal|^shellcheck\s|tflint-ignore|checkov:skip"

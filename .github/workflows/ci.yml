@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Check source types
-        run: uv run --locked basedpyright
+        run: uv run --locked pyrefly check
 
   audit:
     name: Dependency audit

@@ -20,7 +20,8 @@ dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pre-commit>=4",
-    "basedpyright>=1.40.2",
+    "pyrefly>=1.5.2",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [project.scripts]
@@ -38,13 +39,10 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 pythonpath = ["src"]
 
-[tool.basedpyright]
-include = ["src"]
-typeCheckingMode = "standard"
-pythonVersion = "3.10"
-pythonPlatform = "All"
-venvPath = "."
-venv = ".venv"
+[tool.pyrefly]
+project-includes = ["src"]
+python-version = "3.10"
+python-platform = "linux"
 
 [tool.ruff]
 extend-exclude = ["*.md", ".claude/skills"]

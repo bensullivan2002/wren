@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 
 from wren.config import API_KEY, COMPACTION_MARGIN, DEFAULT_MAX_STEPS
 from wren.messages import (
+    Block,
     Completed,
     Message,
     TextBlock,
@@ -200,7 +201,7 @@ class Agent:
             return
 
         if last.role == "assistant":
-            answers = []
+            answers: list[Block] = []
             for call in last.tool_uses:
                 unfinished = CUT_SHORT if call.id == running else not_run
                 answers.append(

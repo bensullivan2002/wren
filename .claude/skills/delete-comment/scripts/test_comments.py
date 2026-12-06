@@ -171,8 +171,8 @@ class Languages(unittest.TestCase):
         self.assertEqual(texts("a.ps1", "<# block #>\n$a = 'x # no' # yes\n"), ["<# block #>", "# yes"])
 
     def test_directives_are_flagged(self):
-        _, results = found("a.py", "#!/usr/bin/env python3\nimport x  # noqa: F401\n# plain\n")
-        self.assertEqual([c["directive"] for c in results], [True, True, False])
+        _, results = found("a.py", "#!/usr/bin/env python3\nimport x  # noqa: F401\n# plain\nx = 1  # pyrefly: ignore[read-only]\n")
+        self.assertEqual([c["directive"] for c in results], [True, True, False, True])
         _, results = found("a.js", "/* global foo */\n// global state is bad\n// eslint-disable-next-line\n")
         self.assertEqual([c["directive"] for c in results], [True, False, True])
 

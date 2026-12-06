@@ -364,7 +364,7 @@ These are *invariants*: things the code guarantees, so the rest of the code can 
 
 ## Static checks
 
-`pyproject.toml` configures basedpyright in standard mode for `src/`, Python 3.10 and all platforms (D135). There is no baseline or project-wide rule suppression. The `dev` dependency group and `uv.lock` supply one version for the local pre-commit hook and CI's `Type check` job. The hook takes no filenames: changing one module can break a caller elsewhere. Tests remain runtime-checked by pytest, not type-checked.
+`pyproject.toml` configures Pyrefly for `src/` with its default rules, Python 3.10, and `sys.platform` as Linux (D166, replacing basedpyright's D135). There is no baseline or project-wide rule suppression; the two per-line ignores are in `mcp_tool.py`. The `dev` dependency group and `uv.lock` supply one version for the local pre-commit hook and CI's `Type check` job. The hook takes no filenames: changing one module can break a caller elsewhere. Tests remain runtime-checked by pytest, not type-checked.
 
 ## Where the reasoning lives
 
