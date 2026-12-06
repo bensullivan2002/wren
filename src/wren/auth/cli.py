@@ -117,7 +117,7 @@ def status(
     except CredentialsError as e:
         print(f"wren: {e}", file=out)
         return 1
-    print(f"ChatGPT sign-in, kept in {store.path}", file=out)
+    print(f"ChatGPT sign-in, kept in {store.location}", file=out)
     if saved is None:
         print("  Not signed in. Run `wren login` to sign in.", file=out)
         return 0

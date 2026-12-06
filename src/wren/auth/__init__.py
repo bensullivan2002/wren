@@ -7,7 +7,8 @@ are the same as with an API key. What changes is the token on each request,
 who is billed, and a few rules the requests must follow
 (providers/openai_plan.py).
 
-    store.py      where the sign-in is kept: ~/.wren/auth/, owner-only
+    store.py      sign-in storage and cross-process refresh lock
+    keychain.py   macOS Keychain access
     chatgpt.py    the sign-in itself (OAuth with PKCE), refresh, sign-out
     callback.py   the one-request web server the browser returns to
     cli.py        `wren login`, `wren logout`, `wren auth-status`
