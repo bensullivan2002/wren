@@ -78,8 +78,8 @@ behind it. Then:
 
 ```bash
 python3 $S/comments.py baseline --baseline comment-baseline.json --update   # prunes; never adds
-.venv/bin/pre-commit run --all-files
-.venv/bin/pytest tests/test_<module>.py
+uv run pre-commit run --all-files
+uv run pytest tests/test_<module>.py
 ```
 
 Never regenerate the baseline with `--init` to make a check pass: CI compares it

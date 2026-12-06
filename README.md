@@ -13,20 +13,18 @@ A small, readable coding-agent harness for the terminal, built step by step so e
 
 ## Quickstart
 
-You need Python 3.10 or newer and an API key from Anthropic or OpenAI, or a ChatGPT plan (see "Paying with your ChatGPT plan").
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and an API key from Anthropic or OpenAI, or a ChatGPT plan (see "Paying with your ChatGPT plan").
 
 ```bash
 git clone https://github.com/bensullivan2002/wren.git
 cd wren
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+uv sync                            # fetches Python 3.10+ if you don't have it
 
 export ANTHROPIC_API_KEY=sk-ant-...
-wren
+uv run wren
 ```
 
-If you use [uv](https://docs.astral.sh/uv/): `uv sync --extra dev`, then `uv run wren`.
+The commands below say `wren`: type `uv run wren`, or `source .venv/bin/activate` once (Windows: `.venv\Scripts\activate`) to type plain `wren`.
 
 **No API key?** `wren --provider fake` starts Wren with a pretend model. It's free and offline. It echoes what you type, except for a few commands that make it call real tools, so you can watch the agent loop and the permission prompts work: `ls [pattern]`, `read <path>`, `search <regex>`, `write <path> <text>`, `edit <path> <old> => <new>`, `run <command>`, and `mcp <tool> <json>` for an MCP tool.
 
@@ -291,7 +289,7 @@ Additional entries: [GitHub reads without opening the shell's fence (issue #12)]
 ## Development
 
 ```bash
-uv sync --locked --extra dev
+uv sync --locked
 uv run pre-commit install           # once: quick checks on each commit
 uv run pytest                       # the tests
 uv run basedpyright                 # static type checks on src/
@@ -299,7 +297,7 @@ uv run pre-commit run --all-files    # lint, format, types and file checks
 git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame looks past the big reformat
 ```
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first; the type-checking hook uses it to run the version pinned in `uv.lock`. `pip install -e ".[dev]"` still works, but the hook needs uv on your PATH.
+uv is the one way in (D165): `uv sync` installs Wren and the `dev` dependency group (pytest, pre-commit, basedpyright) at the versions in `uv.lock`, and `uv run` uses them. CI and the type-checking hook run the same commands.
 
 The tests use a fake model, so they need no API key and no network. The app's tests run it headless and press its keys.
 
@@ -313,7 +311,7 @@ The tests use a fake model, so they need no API key and no network. The app's te
 - `pip-audit` on the locked dependencies;
 - the tests on Linux and macOS, with Python 3.10 and 3.14. The sandbox's tests only run on macOS.
 
-Dependabot proposes dependency updates weekly. The choices behind all of this are D108 to D115, D135 and D149 in [Decisions](docs/DECISIONS.md).
+Dependabot proposes dependency updates weekly. The choices behind all of this are D108 to D115, D135, D149 and D165 in [Decisions](docs/DECISIONS.md).
 
 ```
 src/wren/
