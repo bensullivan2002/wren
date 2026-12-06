@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 import anthropic
+from anthropic.lib.credentials import WorkloadIdentityCredentials
 
 from wren.messages import (
     Block,
@@ -94,6 +95,37 @@ DOCUMENTED_PRICES: dict[str, Prices] = {
 _KNOWN_STOP_REASONS = {"end_turn", "max_tokens", "tool_use", "stop_sequence", "refusal"}
 
 
+class AnthropicAuthError(Exception):
+    pass
+
+
+def has_anthropic_credentials() -> bool:
+    try:
+        with _authenticated_client():
+            return True
+    except AnthropicAuthError:
+        return False
+
+
+def _authenticated_client() -> anthropic.Anthropic:
+    try:
+        client = anthropic.Anthropic()
+    except anthropic.CredentialsError as e:
+        raise AnthropicAuthError(
+            f"couldn't configure Anthropic credentials: {e}"
+        ) from e
+    if client.api_key or client.auth_token or client.credentials is not None:
+        return client
+    client.close()
+    raise AnthropicAuthError(
+        "ANTHROPIC_API_KEY is not set and the SDK found no Anthropic credentials.\n"
+        "  Configure workload identity (ANTHROPIC_FEDERATION_RULE_ID, "
+        "ANTHROPIC_ORGANIZATION_ID and ANTHROPIC_IDENTITY_TOKEN_FILE "
+        "or ANTHROPIC_IDENTITY_TOKEN), select an Anthropic credentials profile, "
+        "or set ANTHROPIC_API_KEY."
+    )
+
+
 class AnthropicProvider:
     name = "anthropic"
     billing = "API key"
@@ -103,7 +135,18 @@ class AnthropicProvider:
     ) -> None:
         self.model = model
         self.effort = effort
-        self.client = client if client is not None else anthropic.Anthropic()
+        if client is not None:
+            self.client = client
+            return
+
+        sdk = _authenticated_client()
+        if sdk.api_key:
+            self.billing = "API key"
+        elif isinstance(sdk.credentials, WorkloadIdentityCredentials):
+            self.billing = "Workload identity"
+        else:
+            self.billing = "Access token"
+        self.client = sdk
 
     def efforts(self) -> list[str]:
         capabilities = self.client.models.retrieve(self.model).capabilities

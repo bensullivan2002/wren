@@ -9,11 +9,11 @@ A small, readable coding-agent harness for the terminal, built step by step so e
 
 [![CI](https://github.com/bensullivan2002/wren/actions/workflows/ci.yml/badge.svg)](https://github.com/bensullivan2002/wren/actions/workflows/ci.yml)
 
-> **Status: step 11 of the roadmap, part 1 (MCP servers) done.** Wren is a full-screen terminal app that chats with Claude or OpenAI's models (with an API key, or, for OpenAI, your ChatGPT plan), explores your project, and changes it: it edits files and runs commands such as your tests, asking your permission first, or not, in auto mode. On macOS its shell commands run in a sandbox: no network, and writes only inside the project, so they don't need asking about. A dedicated read-only tool reads GitHub issues and PRs without approval on every platform; GitHub writes still follow shell permissions. It saves every conversation so you can resume it, switches models mid-conversation, reads standing instructions from `WREN.md` or `AGENTS.md`, caches what it re-sends, and compacts long conversations to keep them affordable. It can also use tools from MCP servers you list in `~/.wren/mcp.json`, asking before every call.
+> **Status: step 11 of the roadmap, part 1 (MCP servers) done.** Wren is a full-screen terminal app that chats with Claude or OpenAI's models (using workload identity for Claude, a ChatGPT plan for OpenAI, or an API key), explores your project, and changes it: it edits files and runs commands such as your tests, asking your permission first, or not, in auto mode. On macOS its shell commands run in a sandbox: no network, and writes only inside the project, so they don't need asking about. A dedicated read-only tool reads GitHub issues and PRs without approval on every platform; GitHub writes still follow shell permissions. It saves every conversation so you can resume it, switches models mid-conversation, reads standing instructions from `WREN.md` or `AGENTS.md`, caches what it re-sends, and compacts long conversations to keep them affordable. It can also use tools from MCP servers you list in `~/.wren/mcp.json`, asking before every call.
 
 ## Quickstart
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and an API key from Anthropic or OpenAI, or a ChatGPT plan (see "Paying with your ChatGPT plan").
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and credentials for your provider. Claude supports [workload identity federation](#claude-workload-identity-federation) and API keys. OpenAI supports API keys and [ChatGPT plans](#paying-with-your-chatgpt-plan).
 
 ```bash
 git clone https://github.com/bensullivan2002/wren.git
@@ -145,15 +145,29 @@ The files are plain text, readable only by your user account, and kept until you
 
 ### Providers
 
-| Provider | Start with | Key | Starts on |
+| Provider | Start with | Credentials | Starts on |
 | --- | --- | --- | --- |
-| Claude (the default) | `wren` | `ANTHROPIC_API_KEY` | `claude-opus-5-5`, `xhigh` effort |
-| OpenAI | `wren --provider openai` | `OPENAI_API_KEY` | `gpt-6.1-sol`, `xhigh` effort |
+| Claude (the default) | `wren` | Workload identity or `ANTHROPIC_API_KEY` | `claude-opus-5-5`, `xhigh` effort |
+| OpenAI | `wren --provider openai` | `OPENAI_API_KEY` or ChatGPT plan | `gpt-6.1-sol`, `xhigh` effort |
 | A pretend model, offline | `wren --provider fake` | none | `demo` |
 
 (Those are Wren's own defaults. Yours, if you've set them, replace them: see "Models".)
 
-`export WREN_PROVIDER=openai` makes OpenAI the default, and `/provider` switches in the middle of a conversation: the conversation carries over, the next reply is billed in full once, and the previous model's private reasoning is left behind. A provider whose key isn't set can't be chosen. Everything else works the same on either. The OpenAI provider is tested against the SDK's types but has not yet been run against the live API. A conversation resumed under a different provider carries on, without the earlier model's private reasoning.
+`export WREN_PROVIDER=openai` makes OpenAI the default, and `/provider` switches in the middle of a conversation: the conversation carries over, the next reply is billed in full once, and the previous model's private reasoning is left behind. Switching requires credentials for the chosen provider. Everything else works the same on either. The OpenAI provider is tested against the SDK's types but has not yet been run against the live API. A conversation resumed under a different provider carries on, without the earlier model's private reasoning.
+
+### Claude workload identity federation
+
+Have an Anthropic organization admin use **Connect workload** in the Claude Console to register your identity provider, create a service account, and set up a federation rule for the workspace Wren will use. Run Wren where your identity provider supplies an OIDC token that matches the rule. [Anthropic workload identity setup](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation)
+
+```bash
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_PROFILE
+export ANTHROPIC_ORGANIZATION_ID="your-organization-uuid"
+export ANTHROPIC_FEDERATION_RULE_ID="your-federation-rule-id"
+export ANTHROPIC_IDENTITY_TOKEN_FILE=/path/to/oidc-token
+wren
+```
+
+Replace the two ID placeholders with the values from the Console. Set `ANTHROPIC_WORKSPACE_ID` if the rule grants access to multiple workspaces. If your runtime injects the JWT as `ANTHROPIC_IDENTITY_TOKEN`, use that variable in place of the token file. The Anthropic SDK exchanges the JWT for a short-lived access token and rereads the token file when refreshing. An API key, a static auth token, or an explicitly selected Anthropic credentials profile takes precedence over these federation variables. You can also select a federation profile with `ANTHROPIC_PROFILE`, keeping `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` unset. [Anthropic federation configuration and precedence](https://platform.claude.com/docs/en/manage-claude/wif-reference)
 
 ### Paying with your ChatGPT plan
 

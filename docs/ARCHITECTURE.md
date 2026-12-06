@@ -143,7 +143,7 @@ A provider turns Wren's neutral history into one vendor's request, and that vend
 | Effort levels | asked of the API, per model | every level offered; the API can't be asked | fixed |
 | Context window | asked of the API (`max_input_tokens`), per model | a dated table from OpenAI's model pages; the API can't be asked | 200,000, or none for `demo-large` |
 | Default model and effort | `claude-opus-5-5`, `xhigh` | `gpt-6.1-sol`, `xhigh` | `demo`, none |
-| Paid for by (`billing`) | `ANTHROPIC_API_KEY` ("API key") | `OPENAI_API_KEY` ("API key"), or with `--auth chatgpt` your ChatGPT plan ("ChatGPT plan") | nothing ("free") |
+| Paid for by (`billing`) | Claude API via the SDK's credentials ("API key", "Workload identity", or "Access token") | `OPENAI_API_KEY` ("API key"), or with `--auth chatgpt` your ChatGPT plan ("ChatGPT plan") | nothing ("free") |
 
 Each provider stores its own reasoning as a `ReasoningBlock` tagged with its name, and leaves out any block tagged with another's. `Usage` means the same thing from every provider: `input_tokens` is the uncached part, and `sent_tokens` is everything sent.
 
