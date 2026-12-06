@@ -31,7 +31,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
-# D153: the address itself, not localhost, as OpenAI's docs require.
 HOST = "127.0.0.1"
 PREFERRED_PORT = 1455
 CALLBACK_PATH = "/auth/callback"
@@ -99,6 +98,5 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    # D153: silent, because the request line carries the authorization code.
     def log_message(self, format: str, *args: object) -> None:
         pass

@@ -43,7 +43,7 @@ for tok in tokenize.generate_tokens(io.StringIO(src).readline):
 ## Things to try
 
 1. Add `# hello` to any file in `src/`, then run `pre-commit run no-comments --all-files`. It fails, naming the line.
-2. Delete a pointer (say `D152` in `config.py`), and run the hook again. It fails until you prune: `python3 .claude/skills/delete-comment/scripts/comments.py baseline --baseline comment-baseline.json --update`.
+2. Delete a pointer (say `D153` in `auth/store.py`), and run the hook again. It fails until you prune: `python3 .claude/skills/delete-comment/scripts/comments.py baseline --baseline comment-baseline.json --update`.
 3. Pick a pointer, read the decision it names, and decide whether the code would be safe without it.
 4. In Claude Code, run `/delete-comment` on one module to see the audit as a repeatable process.
 

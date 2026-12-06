@@ -311,7 +311,6 @@ def to_api_tools(tools: Sequence[ToolSpec]) -> list[dict[str, Any]]:
             "name": t.name,
             "description": t.description,
             "parameters": t.input_schema,
-            # D155: said outright: left out, the API makes optional arguments nullable, which Wren's tools refuse.
             "strict": False,
         }
         for t in tools

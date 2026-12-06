@@ -4,10 +4,12 @@ None of these touch the network: each passes its own `fetch`, and its own
 `today`, so a test decides what the "bank" says and what day it is.
 """
 
+import io
 import json
+import urllib.request
 from decimal import Decimal
 
-from wren.exchange import CACHE_FILE, ExchangeRate, Rate
+from wren.exchange import CACHE_FILE, ExchangeRate, Rate, fetch_rate
 
 
 class Bank:
@@ -110,3 +112,9 @@ def test_saving_leaves_no_temporary_files(tmp_path):
     exchange = ExchangeRate(tmp_path, Bank(), Today())
     exchange.look_up()
     assert [p.name for p in (tmp_path / ".wren").iterdir()] == ["exchange-rate.json"]
+
+
+def test_a_rate_sent_as_a_json_number_keeps_its_exact_digits(monkeypatch):
+    body = b'{"rates": {"GBP": 0.75555}, "date": "2026-10-09"}'
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
+    assert fetch_rate() == (Decimal("0.75555"), "2026-10-09")

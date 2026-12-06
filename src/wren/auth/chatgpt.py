@@ -96,7 +96,6 @@ USAGE_SETTINGS_URL = "https://chatgpt.com/settings/usage"
 
 REFRESH_MARGIN = timedelta(minutes=5)
 CLOCK_LEEWAY = 60
-# D153: public-key algorithms only. Accepting HS256 lets a token be forged.
 SIGNATURE_ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "ES256", "ES384")
 REFRESH_TOKEN_DEAD = {
     "invalid_grant",
@@ -281,7 +280,6 @@ def finish_login(
     http: Http,
     clock: Callable[[], datetime] = now_utc,
 ) -> Credentials:
-    # D153: the state is checked before anything else in the answer is believed.
     if not secrets.compare_digest(
         answer.get("state", "").encode(), attempt.state.encode()
     ):

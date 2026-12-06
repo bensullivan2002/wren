@@ -486,7 +486,6 @@ class WrenApp(App):
 
     async def ask(self, widget: Widget) -> None:
         await self.transcript.mount(widget)
-        # D161: focusing with a scroll jumps to the top before layout, so re-anchor instead.
         widget.focus(scroll_visible=False)
         self.to_the_end()
 

@@ -84,7 +84,6 @@ class Permissions:
             return True
         if request.scope is not None and request.scope in self.always:
             return True
-        # D158: nobody to ask means no, so a wiring mistake can't become an unapproved edit.
         if self.ask is None:
             return False
         decision = self.ask(request)

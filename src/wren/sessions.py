@@ -71,7 +71,6 @@ class Journal(Protocol):
     def reset(self) -> None: ...
 
 
-# D160: written by hand, not derived: the session file format is a promise.
 def block_to_json(block: Block) -> dict[str, Any]:
     if isinstance(block, TextBlock):
         return {"type": "text", "text": block.text}

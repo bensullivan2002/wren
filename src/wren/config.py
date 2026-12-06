@@ -109,7 +109,6 @@ class Config:
             model=model,
             max_tokens=max_tokens
             or int(env.get("WREN_MAX_TOKENS") or DEFAULT_MAX_TOKENS),
-            # D152: `is not None`, not `or`, here and for the budget: 0 is a real choice.
             max_steps=(
                 max_steps
                 if max_steps is not None

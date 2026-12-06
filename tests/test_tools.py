@@ -6,6 +6,7 @@ Each test builds a small throwaway project in pytest's `tmp_path`.
 import os
 import shlex
 import sys
+import time
 
 import pytest
 from pydantic import Field
@@ -28,9 +29,10 @@ from wren.tools import (
 from wren.tools import list_files as list_files_module
 from wren.tools import search as search_module
 from wren.tools import shell as shell_module
+from wren.tools.base import ToolContext
 from wren.tools.files import glob_to_regex
 from wren.tools.registry import DECLINED
-from wren.tools.shell import command_word
+from wren.tools.shell import Shell, command_word
 
 
 @pytest.fixture
@@ -642,12 +644,14 @@ def test_shell_says_when_there_is_no_output(tools):
 
 @posix_only
 def test_shell_stops_a_command_that_runs_too_long_and_keeps_its_output(tools):
+    started = time.monotonic()
     result = err(
         tools.run(
             "shell",
             {"description": WHY, "command": "echo started; sleep 30", "timeout": 1},
         )
     )
+    assert time.monotonic() - started < 10
     assert result.content.startswith("started")
     assert "still running after 1 seconds" in result.content
 
@@ -672,9 +676,11 @@ def test_shell_keeps_the_end_of_very_long_output(tools, monkeypatch):
 @posix_only
 def test_shell_gives_up_early_when_asked_to_stop(tools):
     tools.context.should_stop = lambda: True
+    started = time.monotonic()
     result = err(
         tools.run("shell", {"description": WHY, "command": "echo started; sleep 30"})
     )
+    assert time.monotonic() - started < 10
     assert (
         result.content.startswith("started") and "Stopped by the user" in result.content
     )
@@ -1036,3 +1042,45 @@ def test_directory_walks_can_be_cancelled(tools, project, tool, args):
     checks = iter([False, True])
     tools.context.should_stop = lambda: next(checks)
     assert "Stopped by the user" in err(tools.run(tool, args)).content
+
+
+def test_edit_file_edits_the_file_as_it_is_once_approved(project):
+    target = project / "src/app/util.py"
+
+    def edited_meanwhile(request):
+        target.write_text("# added while you decided\n" + target.read_text())
+        return Decision.ALLOW
+
+    tools = ToolRegistry(
+        default_tools(), root=project, permissions=Permissions(edited_meanwhile)
+    )
+    edit = {"path": "src/app/util.py", "old_string": "42", "new_string": "43"}
+    ok(tools.run("edit_file", edit))
+    assert target.read_text() == (
+        "# added while you decided\ndef helper():\n    return 43\n"
+    )
+
+
+@posix_only
+@pytest.mark.parametrize("outside", [False, True])
+def test_shell_asks_about_exactly_the_commands_it_runs_outside_the_sandbox(
+    project, monkeypatch, outside
+):
+    wrapped = []
+    monkeypatch.setattr(sandbox, "available", lambda: True)
+    monkeypatch.setattr(
+        sandbox, "command", lambda line, root: wrapped.append(line) or line
+    )
+    shell, ctx = Shell(), ToolContext(project)
+    args = shell.parse(
+        {"description": WHY, "command": "true", "outside_sandbox": outside}
+    )
+    asked = shell.permission(args, ctx) is not None
+    shell.run(args, ctx)
+    assert asked == outside and bool(wrapped) != asked
+
+
+@sandbox_only
+def test_sandboxed_commands_can_write_to_the_temporary_folder(tools):
+    made = ok(tools.run("shell", {"description": WHY, "command": "mktemp"})).content
+    os.remove(made.strip())

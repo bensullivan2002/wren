@@ -17,6 +17,7 @@ from rich.style import Style
 from rich.text import Text
 
 import wren.footer
+from wren import footer
 from wren.agent import Agent, Compacted, ToolFinished, ToolStarted
 from wren.config import DEFAULT_MODELS
 from wren.footer import (
@@ -582,3 +583,18 @@ def test_a_reply_from_another_model_is_flagged_in_the_footer(tmp_path):
     agent, stats = make_agent(tmp_path), RunStats(Clock())
     stats.record(completed(Usage(10), model="something-else"), agent.provider)
     assert "⚠ last reply came from something-else" in rows(agent, stats)[0]
+
+
+def test_git_status_takes_no_lock_and_runs_no_program_from_the_repository(
+    tmp_path, monkeypatch
+):
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen.update(args=args, env=kwargs["env"])
+        return subprocess.CompletedProcess(args, 0, "# branch.head main\n", "")
+
+    monkeypatch.setattr(footer.subprocess, "run", fake_run)
+    git_state(tmp_path)
+    assert seen["args"][:3] == ["git", "-c", "core.fsmonitor=false"]
+    assert seen["env"]["GIT_OPTIONAL_LOCKS"] == "0"

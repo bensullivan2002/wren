@@ -1,4 +1,5 @@
 from contextlib import closing
+from dataclasses import replace
 
 import pytest
 
@@ -582,3 +583,21 @@ def test_reply_reserve_can_exhaust_the_window_without_compacting_every_turn():
     assert history_problems(agent.messages) == []
     agent.context_cap = 12
     assert agent.context_budget == 12
+
+
+class CutOff(FakeProvider):
+    def stream(self, *args, **kwargs):
+        for event in super().stream(*args, **kwargs):
+            yield (
+                replace(event, stop_reason="max_tokens")
+                if isinstance(event, Completed)
+                else event
+            )
+
+
+def test_a_tool_request_in_a_reply_cut_off_by_max_tokens_still_runs():
+    provider = CutOff([asks(("t1", "shout", {"text": "hi"})), "Done."])
+    agent = Agent(provider, "sys", 100, ToolRegistry([Shout()]))
+    run(agent, "go")
+    assert agent.messages[2].tool_results[0].content == "HI"
+    assert history_problems(agent.messages) == []

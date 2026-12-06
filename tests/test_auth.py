@@ -682,3 +682,26 @@ def test_logout_says_whether_openai_confirmed_it(key, store):
     http = FakeHttp(key, revocations=[HttpResponse(400, {"error": "invalid_request"})])
     auth_cli.logout(out=out, session=ChatGPTSession(store, http=http))
     assert "didn't confirm" in out.getvalue() and "settings" in out.getvalue()
+
+
+def test_a_signing_key_with_a_shared_secret_is_refused(key, store):
+    secret = b"a shared secret, which a public client can't keep"
+    http = FakeHttp(key, tokens=[token_answer(key)])
+    http.jwks = {
+        "keys": [
+            {
+                "kty": "oct",
+                "k": base64.urlsafe_b64encode(secret).rstrip(b"=").decode(),
+                "kid": "k1",
+                "alg": "HS256",
+            }
+        ]
+    }
+    forged = http.tokens[0]
+    claims = jwt.decode(forged.body["id_token"], options={"verify_signature": False})
+    forged.body["id_token"] = jwt.encode(
+        claims, secret, algorithm="HS256", headers={"kid": "k1"}
+    )
+    with pytest.raises(SignInFailed, match="doesn't accept"):
+        finish_login(attempt(), answer(), store=store, http=http)
+    assert store.load() is None

@@ -78,7 +78,6 @@ class EditFile(Tool):
         )
 
     def run(self, args: Input, ctx: ToolContext) -> ToolResult:
-        # D156: planned again: the file may have changed while you decided.
         plan = self._plan(args, ctx)
         write_text(plan.path, plan.after, plan.newline)
 

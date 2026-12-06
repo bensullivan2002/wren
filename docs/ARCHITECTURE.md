@@ -368,7 +368,7 @@ These are *invariants*: things the code guarantees, so the rest of the code can 
 
 ## Where the reasoning lives
 
-The code has no comments. Each module's docstring says why it exists; the reasons for everything else are in `docs/DECISIONS.md` (D150 to D162 hold what the comments used to say, by area). Where losing a reason could invite a regression, a one-line `# Dnnn: ...` pointer stays at the spot. `comment-baseline.json` lists the comments still allowed. `pre-commit` and CI's lint job fail on any other, and CI also fails if the baseline grows compared with `main` (D149). The scanner and the audit are the `/delete-comment` skill, in `.claude/skills/delete-comment/`.
+The code has no comments. Each module's docstring says why it exists; the reasons for everything else are in `docs/DECISIONS.md` (D150 to D162 hold what the comments used to say, by area). Where changing a choice could cause a regression, a test fails if someone makes that change (D164). Two one-line `# Dnnn: ...` pointers remain, where a test can't help. `comment-baseline.json` lists the comments still allowed. `pre-commit` and CI's lint job fail on any other, and CI also fails if the baseline grows compared with `main` (D149). The scanner and the audit are the `/delete-comment` skill, in `.claude/skills/delete-comment/`.
 
 ## Where the next steps plug in
 
