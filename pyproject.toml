@@ -5,8 +5,8 @@ description = "A small, readable coding-agent harness for the terminal, built to
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "anthropic>=2.13.0",
-    "openai>=3.58.0",
+    "anthropic>=2.14.0",
+    "openai>=3.60.0",
     "pydantic>=2.14.4",
     "pyjwt[crypto]>=2.15.1",
     "textual>=8",
