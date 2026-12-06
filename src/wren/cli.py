@@ -32,11 +32,13 @@ from typing import TYPE_CHECKING
 
 from wren import __version__, mcp_config
 from wren.agent import Agent
+from wren.auth.chatgpt import ChatGPTAuthError
 from wren.commands import resume_session
 from wren.config import API_KEYS, AUTH_ROUTES, CHATGPT, Config
 from wren.memory import Memory
 from wren.prompts import build_system_prompt
 from wren.providers import PROVIDERS, make_provider
+from wren.providers.anthropic import AnthropicAuthError
 from wren.providers.base import Provider
 from wren.repl import Repl
 from wren.sessions import SessionError, SessionStore
@@ -161,20 +163,20 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     root = Path.cwd()
-    if on_plan:
-        from wren.auth.chatgpt import ChatGPTAuthError
-
-        try:
-            provider = make_provider(
-                config.provider, config.model, config.effort, auth=config.auth
-            )
-        except ChatGPTAuthError as e:
-            print(f"wren: {e}", file=sys.stderr)
-            return 1
-    else:
+    try:
         provider = make_provider(
             config.provider, config.model, config.effort, auth=config.auth
         )
+    except ChatGPTAuthError as e:
+        print(f"wren: {e}", file=sys.stderr)
+        return 1
+    except AnthropicAuthError as e:
+        print(
+            f"wren: {e}\n"
+            "  Or try Wren offline with a pretend model:    wren --provider fake",
+            file=sys.stderr,
+        )
+        return 1
     permissions = Permissions()
     permissions.auto = config.auto
     builtin = default_tools()

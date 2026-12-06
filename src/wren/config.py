@@ -45,7 +45,6 @@ def default_choice(
 
 
 API_KEYS = {
-    "anthropic": ("ANTHROPIC_API_KEY", "the Claude Console"),
     "openai": ("OPENAI_API_KEY", "the OpenAI platform dashboard"),
 }
 

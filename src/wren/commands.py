@@ -243,6 +243,10 @@ def on_plan(agent: Agent, provider_name: str) -> bool:
 
 
 def still_needed(agent: Agent, provider_name: str) -> str | None:
+    if provider_name == "anthropic":
+        from wren.providers.anthropic import has_anthropic_credentials
+
+        return None if has_anthropic_credentials() else "Anthropic credentials"
     if on_plan(agent, provider_name):
         from wren.auth.chatgpt import ChatGPTAuthError, ChatGPTSession
 

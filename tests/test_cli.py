@@ -22,6 +22,7 @@ EMPTY_HOME = Path(tempfile.mkdtemp(prefix="wren-test-home-"))
 
 LEFT_OUT = (
     "WREN_",
+    "ANTHROPIC_",
     *sorted({variable.split("_")[0] + "_" for variable, _ in API_KEYS.values()}),
 )
 
@@ -282,7 +283,47 @@ def test_missing_api_key_gives_a_helpful_message():
     result = wren()
     assert result.returncode == 1
     assert "ANTHROPIC_API_KEY is not set" in result.stderr
+    assert "ANTHROPIC_FEDERATION_RULE_ID" in result.stderr
     assert "--provider fake" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "token_source", ["ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_IDENTITY_TOKEN"]
+)
+def test_claude_starts_with_workload_identity(tmp_path, token_source):
+    token_file = tmp_path / "oidc-token"
+    token_file.write_text("test-assertion", encoding="utf-8")
+    result = wren(
+        "--plain",
+        stdin="/quit\n",
+        cwd=tmp_path,
+        env_extra={
+            "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_test",
+            "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-0000-0000-000000000001",
+            token_source: str(token_file)
+            if token_source.endswith("_FILE")
+            else "test-assertion",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "billing: Workload identity" in result.stdout
+
+
+def test_can_switch_to_claude_with_workload_identity(tmp_path):
+    result = wren(
+        "--provider",
+        "fake",
+        stdin="/provider\n/provider anthropic\n/quit\n",
+        cwd=tmp_path,
+        env_extra={
+            "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_test",
+            "ANTHROPIC_ORGANIZATION_ID": "00000000-0000-0000-0000-000000000001",
+            "ANTHROPIC_IDENTITY_TOKEN": "test-assertion",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"anthropic   ({DEFAULT_MODEL})" in result.stdout
+    assert "Now using anthropic" in result.stdout
 
 
 def test_each_provider_names_its_own_missing_key():
