@@ -54,12 +54,17 @@ That's the same idea as journal 18's "test the checker against old bugs": the wa
 - `tempfile.TemporaryDirectory` cleans up when the `with` block ends, so grading has to happen *inside* it: once the block closes, `trace.root` no longer exists.
 - `rf"store/pricing\.py:{PARSE_PRICE_LINE}\b"`: the expected line number is computed from the fixture by `line_of`, so editing the fixture can't leave the case stale.
 
+## Keeping the results
+
+The report is gone when the terminal closes, and a pass rate means little until it's beside another one. `--json FILE` (D170) saves a header and one record per trial: every check with its verdict, the tool calls, the reply, the cost. Two things about it are worth knowing. `cost_usd` is a *string*, because a `Decimal` has no JSON form that doesn't round it. And the file is written at the end, with a `try`/`except KeyboardInterrupt` around the loop so Ctrl-C still saves what finished, which matters when each run costs money.
+
 ## Things to try
 
 1. `uv run python -m evals --list`, then `uv run python -m evals --provider fake --case smallest-change --verbose`. The fake model just echoes, so the case fails, and `--verbose` shows what it looks like when one does.
 2. With a real key: `uv run python -m evals --trials 3`. Look at which checks fail and how often.
 3. Weaken a rule in `prompts.py` (delete "Read a file before you edit it"), rerun `fix-failing-test --trials 5`, and see whether the pass rate moves. If it doesn't, that sentence may not be doing anything.
 4. Add a case for a rule you care about. The cheapest start is to copy `smallest-change`.
+5. Run `--trials 3 --json low.json --effort low` and again with `high`, then compare the `passed` and `cost_usd` fields with `python3 -c` or `jq`.
 
 ## Known limits
 
@@ -71,4 +76,4 @@ That's the same idea as journal 18's "test the checker against old bugs": the wa
 
 ## What's next
 
-Record a baseline pass rate per model and watch it across prompt changes; a scheduled (not per-PR) run in CI once there's a budget for it; cases for MCP tools and auto mode.
+A command that compares two `--json` files, and a baseline pass rate per model to watch across prompt changes; a scheduled (not per-PR) run in CI once there's a budget for it; cases for MCP tools and auto mode.

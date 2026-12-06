@@ -334,7 +334,8 @@ Agent(real provider, build_system_prompt, default_tools() minus github_read,
 Trace (calls in order, reply, usage, error, history_problems, the folder)
    │  each Check.passes(trace)
    ▼
-Result (outcomes, cost, seconds)  ->  report.trial_line / report.summary
+Result (outcomes, cost, seconds, trial)  ->  report.trial_line / report.summary,
+                                             and with --json, report.document (D170)
 ```
 
 The system prompt, tools and permission checks are Wren's own; only the person is replaced, by `case.approve`. A check reads the trace and the scratch folder and decides yes or no; it never calls the model. Grading happens before the folder is deleted. `tests/test_evals.py` is the evidence the evals work: an ideal scripted model passes every case, a do-nothing one fails every case, and six badly behaved ones fail the check named for their mistake (D169).

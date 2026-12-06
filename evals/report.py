@@ -1,17 +1,69 @@
 """Reports: turning results into lines a person can scan.
 
-Two views. While a run is going, one line per trial, so a long run shows
+Three views. While a run is going, one line per trial, so a long run shows
 progress. At the end, one line per case with its pass rate, and under it each
 check that failed and in how many trials, so a flaky behaviour looks
-different from a broken one.
+different from a broken one. And, for comparing runs over time, a JSON
+document with everything about every trial (`--json`).
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import asdict
+from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from evals.runner import Result
+
+MAX_SAVED_OUTPUT = 2_000
+
+
+def document(
+    provider: str,
+    model: str,
+    effort: str | None,
+    started: datetime,
+    results: list[Result],
+) -> dict[str, Any]:
+    return {
+        "provider": provider,
+        "model": model,
+        "effort": effort,
+        "started": started.isoformat(timespec="seconds"),
+        "results": [record(result) for result in results],
+    }
+
+
+def record(result: Result) -> dict[str, Any]:
+    trace = result.trace
+    return {
+        "case": result.case,
+        "trial": result.trial,
+        "passed": result.passed,
+        "checks": [
+            {"description": outcome.description, "passed": outcome.passed}
+            for outcome in result.outcomes
+        ],
+        "model_calls": trace.steps,
+        "seconds": round(result.seconds, 1),
+        "cost_usd": str(result.cost) if result.cost is not None else None,
+        "usage": asdict(trace.usage),
+        "error": trace.error,
+        "hit_step_limit": trace.hit_step_limit,
+        "tool_calls": [
+            {
+                "name": call.name,
+                "input": call.input,
+                "output": call.output[:MAX_SAVED_OUTPUT],
+                "is_error": call.is_error,
+                "declined": call.declined,
+            }
+            for call in trace.calls
+        ],
+        "reply": trace.reply,
+    }
 
 
 def trial_line(result: Result, trial: int) -> str:

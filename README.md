@@ -323,10 +323,11 @@ The tests can't say whether a *real* model follows Wren's rules. The evals can: 
 uv run python -m evals --list                       # the cases
 uv run python -m evals --trials 3                   # all of them, three runs each, with Wren's default model
 uv run python -m evals --case declined-edit-is-respected --trials 5 --verbose
-uv run python -m evals --provider openai --model gpt-6.1-sol
+uv run python -m evals --provider openai --model gpt-6.1-sol --effort medium
+uv run python -m evals --trials 3 --json run.json   # also save every run's details
 ```
 
-It costs real money, so it isn't in CI or in `pytest`; it needs the same credentials as `wren`. The summary gives a pass rate per case and which check failed how often, and it exits 1 if any run failed. The cases cover reading before editing, a minimal diff, respecting a declined edit, `MEMORY.md` as the only place notes go, reporting test failures truthfully, citing `path:line`, and ignoring instructions hidden in a file. `tests/test_evals.py` checks the evals themselves offline, with scripted models.
+It costs real money, so it isn't in CI or in `pytest`; it needs the same credentials as `wren`. The summary gives a pass rate per case and which check failed how often, and it exits 1 if any run failed. `--model` and `--effort` default to Wren's own defaults for the provider (your saved `/model` choice isn't used). `--verbose` shows the tool calls and reply of each failed run. `--json FILE` saves the checks, tool calls, reply, cost and token usage of every run (D170); Ctrl-C stops early but still reports and saves what finished. The cases cover reading before editing, a minimal diff, respecting a declined edit, `MEMORY.md` as the only place notes go, reporting test failures truthfully, citing `path:line`, and ignoring instructions hidden in a file. `tests/test_evals.py` checks the evals themselves offline, with scripted models.
 
 [Pyrefly](https://pyrefly.org) checks `src/` with its default rules, targeting Python 3.10 on Linux and macOS (D166). There is no baseline: the check must pass cleanly. It takes about a quarter of a second. Tests aren't type-checked yet. The hook checks all of `src/` when Python source, dependencies or its configuration changes, because a changed signature can break another module.
 
