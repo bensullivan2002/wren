@@ -3,9 +3,9 @@
   "release_version": "0.0.0",
   "released_at": "2026-11-20",
   "summary": {
-    "title": "New Threat Model",
+    "title": "Wren terminal coding agent",
     "owner": "Ben",
-    "description": "",
+    "description": "Runtime review of the terminal app and plain REPL on a developer workstation. Assets include source code, tool authority, provider credentials and conversation history. Assumes a trusted operator and OS. Provider internals, build pipelines and the exchange-rate lookup are outside this review. Open items describe residual risks and review actions.",
     "id": 0
   },
   "detail": {
@@ -13,16 +13,1122 @@
     "diagrams": [
       {
         "id": 0,
-        "title": "New STRIDE diagram",
+        "title": "Conversation, identity and persistence",
         "diagramType": "STRIDE",
-        "placeholder": "New STRIDE diagram description",
-        "thumbnail": "./public/content/images/thumbnail.stride.jpg",
         "version": "2.6.2",
-        "cells": []
+        "cells": [
+          {
+            "position": {
+              "x": 30,
+              "y": 35
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "Developer"
+              }
+            },
+            "shape": "actor",
+            "zIndex": 3,
+            "id": "a7ab4590-a4f4-54cd-bf90-61048ed13f90",
+            "data": {
+              "type": "tm.Actor",
+              "name": "Developer",
+              "description": "Operates the terminal and decides whether to approve requested actions.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "position": {
+              "x": 410,
+              "y": 220
+            },
+            "size": {
+              "width": 140,
+              "height": 140
+            },
+            "attrs": {
+              "text": {
+                "text": "Wren agent\nand front end"
+              },
+              "body": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "process",
+            "zIndex": 3,
+            "id": "82eafc4e-cce1-5fff-8a80-72f9b4d187e9",
+            "data": {
+              "type": "tm.Process",
+              "name": "Wren agent\nand front end",
+              "description": "src/wren/agent.py coordinates messages, tools and compaction. Both terminal interfaces use the agent.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "e8db4420-644a-50b7-bd59-cc76010828d5",
+                  "modelType": "STRIDE",
+                  "type": "Denial of service",
+                  "title": "Long-running turns consume provider quota",
+                  "severity": "Medium",
+                  "description": "Repeated tool rounds can consume time and tokens when no step limit is configured.",
+                  "mitigation": "Use the supported step limit for bounded runs. Verify cancellation and monitor provider usage.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 825,
+              "y": 250
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "Model provider"
+              },
+              "body": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "actor",
+            "zIndex": 3,
+            "id": "3a86c9ee-6c3f-57c4-8f44-2525b4258795",
+            "data": {
+              "type": "tm.Actor",
+              "name": "Model provider",
+              "description": "Selected remote provider receives context and returns text and proposed tool calls.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "02355c7d-f23a-52ab-b199-90d48ceee7bb",
+                  "modelType": "STRIDE",
+                  "type": "Information disclosure",
+                  "title": "Private project content reaches the provider",
+                  "severity": "High",
+                  "description": "Read-only tools can place private source and GitHub responses in the next provider request.",
+                  "mitigation": "Review the selected provider and data policy before reading sensitive material. Consider context exclusions or redaction for restricted projects.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 40,
+              "y": 475
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "Session history"
+              },
+              "topLine": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              },
+              "bottomLine": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "store",
+            "id": "258be9cd-b571-528f-b39b-3ea8cb27c2e2",
+            "zIndex": 3,
+            "data": {
+              "type": "tm.Store",
+              "name": "Session history",
+              "description": "src/wren/sessions.py appends and restores project-grouped JSON Lines under ~/.wren/sessions.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "5aefd413-50fe-58ed-a8e4-110d56f10f31",
+                  "modelType": "STRIDE",
+                  "type": "Information disclosure",
+                  "title": "Sensitive tool results persist",
+                  "severity": "High",
+                  "description": "Private source and issue contents may remain in transcripts and backups after a turn.",
+                  "mitigation": "New session files use mode 0600. Review retention and deletion requirements for sensitive projects.",
+                  "status": "Open"
+                },
+                {
+                  "id": "29ea16be-652c-53cd-9ab5-6cb2044930e2",
+                  "modelType": "STRIDE",
+                  "type": "Repudiation",
+                  "title": "An incomplete transcript can obscure actions",
+                  "severity": "Medium",
+                  "description": "Session write failures are tolerated and the local owner can edit the history. An operator may be unable to reconstruct an action.",
+                  "mitigation": "If accountability is required, surface persistence failures and define an independent audit record.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 415,
+              "y": 485
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "Plan credentials"
+              }
+            },
+            "shape": "store",
+            "id": "ccdb7cb5-929f-5fac-93a3-0c762ddeb260",
+            "zIndex": 3,
+            "data": {
+              "type": "tm.Store",
+              "name": "Plan credentials",
+              "description": "src/wren/auth/store.py persists ChatGPT plan credentials under ~/.wren/auth. API-key mode uses separate credentials.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "threats": [
+                {
+                  "id": "8b905d28-ab34-5a18-b46b-8499e841d5d1",
+                  "modelType": "STRIDE",
+                  "type": "Spoofing",
+                  "title": "Login callback is associated with the wrong identity",
+                  "severity": "High",
+                  "description": "A callback from a different login attempt could otherwise bind the wrong account.",
+                  "mitigation": "src/wren/auth/chatgpt.py binds the callback to random state, uses S256 PKCE and verifies the ID token and nonce. Regression coverage is in tests/test_auth.py.",
+                  "status": "Mitigated"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 405,
+              "y": 35
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "Project steering\nand memory"
+              },
+              "topLine": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              },
+              "bottomLine": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "store",
+            "id": "bdf91e7c-5fe7-5592-8aaf-540c19e1f128",
+            "zIndex": 3,
+            "data": {
+              "type": "tm.Store",
+              "name": "Project steering\nand memory",
+              "description": "src/wren/memory.py loads repository instructions and project memory into context.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "65e47a63-d920-5b6d-b472-0843db743b1f",
+                  "modelType": "STRIDE",
+                  "type": "Tampering",
+                  "title": "Project instructions steer later turns",
+                  "severity": "High",
+                  "description": "Untrusted or changed steering and memory can redirect future work.",
+                  "mitigation": "Existing tool checks still apply. Review changes to steering and memory before resuming work in a shared checkout.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Prompts / decisions",
+              "description": "The operator supplies requests and receives replies and permission questions.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "263724ee-cd11-5cb8-8ac6-f1b80dc8a7be",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Prompts / decisions"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "a7ab4590-a4f4-54cd-bf90-61048ed13f90"
+            },
+            "target": {
+              "cell": "82eafc4e-cce1-5fff-8a80-72f9b4d187e9"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none"
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Project context",
+              "description": "Standing instructions influence subsequent model decisions.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": false
+            },
+            "id": "7b83ff81-29d0-50f3-9a87-4cf43746256a",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Project context"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "bdf91e7c-5fe7-5592-8aaf-540c19e1f128"
+            },
+            "target": {
+              "cell": "82eafc4e-cce1-5fff-8a80-72f9b4d187e9"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Save / resume",
+              "description": "Messages and tool results are written locally and can return to context on resume.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "1e1f25cd-977a-5954-a77e-a49370c1bc32",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Save / resume"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "82eafc4e-cce1-5fff-8a80-72f9b4d187e9"
+            },
+            "target": {
+              "cell": "258be9cd-b571-528f-b39b-3ea8cb27c2e2"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Load / refresh",
+              "description": "Plan mode retrieves and updates tokens.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "b70948d0-4b73-5a92-82ce-6d68d30fa3bb",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Load / refresh"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "82eafc4e-cce1-5fff-8a80-72f9b4d187e9"
+            },
+            "target": {
+              "cell": "ccdb7cb5-929f-5fac-93a3-0c762ddeb260"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Context / replies",
+              "description": "User messages, project instructions and tool results are sent to the selected provider.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "1f13a98f-84b4-576b-a619-5495e59729ef",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Context / replies"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "82eafc4e-cce1-5fff-8a80-72f9b4d187e9"
+            },
+            "target": {
+              "cell": "3a86c9ee-6c3f-57c4-8f44-2525b4258795"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "trust-boundary-curve",
+            "attrs": {
+              "line": {
+                "targetMarker": "",
+                "sourceMarker": ""
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 1,
+            "connector": "smooth",
+            "labels": [
+              {
+                "position": 0.07,
+                "attrs": {
+                  "label": {
+                    "text": "Workstation / provider"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Boundary",
+              "name": "Workstation / provider",
+              "description": "",
+              "isTrustBoundary": true,
+              "hasOpenThreats": false
+            },
+            "id": "feb5d06e-0a67-5a14-9174-bf7235df1a5b",
+            "source": {
+              "x": 665,
+              "y": 100
+            },
+            "target": {
+              "x": 665,
+              "y": 460
+            },
+            "vertices": []
+          }
+        ],
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg"
+      },
+      {
+        "id": 1,
+        "title": "Tool execution and permission boundaries",
+        "diagramType": "STRIDE",
+        "version": "2.6.2",
+        "cells": [
+          {
+            "position": {
+              "x": 395,
+              "y": 205
+            },
+            "size": {
+              "width": 140,
+              "height": 140
+            },
+            "attrs": {
+              "text": {
+                "text": "Tool registry\nand permissions"
+              }
+            },
+            "shape": "process",
+            "zIndex": 3,
+            "id": "ab4e4a3d-590d-59b8-91e9-1a511d7549f9",
+            "data": {
+              "type": "tm.Process",
+              "name": "Tool registry\nand permissions",
+              "description": "src/wren/tools/registry.py validates tool input and routes approval decisions via permissions.py.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "position": {
+              "x": 40,
+              "y": 235
+            },
+            "size": {
+              "width": 140,
+              "height": 140
+            },
+            "attrs": {
+              "text": {
+                "text": "Wren agent"
+              }
+            },
+            "shape": "process",
+            "zIndex": 3,
+            "id": "a1ba99b6-277e-5df6-bab2-19d6cb69a14b",
+            "data": {
+              "type": "tm.Process",
+              "name": "Wren agent",
+              "description": "Submits model-proposed tool calls and consumes results as conversation data.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": false,
+              "threats": []
+            }
+          },
+          {
+            "position": {
+              "x": 385,
+              "y": 15
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "Project files"
+              },
+              "topLine": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              },
+              "bottomLine": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "store",
+            "id": "0bf8516f-b162-57f5-bd75-8e263d5bc761",
+            "zIndex": 3,
+            "data": {
+              "type": "tm.Store",
+              "name": "Project files",
+              "description": "File tools resolve targets against the working directory. Ordinary files may later execute as tests or build scripts.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "db8a5006-01ff-5f10-93fd-3eb1d2519f6f",
+                  "modelType": "STRIDE",
+                  "type": "Tampering",
+                  "title": "Project changes run later with developer privileges",
+                  "severity": "High",
+                  "description": "A change allowed inside the workspace can alter a test or build file later executed directly by the developer.",
+                  "mitigation": "Inspect project diffs before executing or committing generated changes. Review whether sensitive build files need additional approval.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 395,
+              "y": 455
+            },
+            "size": {
+              "width": 140,
+              "height": 140
+            },
+            "attrs": {
+              "text": {
+                "text": "Shell runner"
+              },
+              "body": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "process",
+            "zIndex": 3,
+            "id": "5d4bed85-339e-5ca2-9c3b-0245f4f0739e",
+            "data": {
+              "type": "tm.Process",
+              "name": "Shell runner",
+              "description": "src/wren/tools/shell.py and sandbox.py distinguish macOS sandbox execution from user-authorized host execution. Other platforms lack the macOS sandbox.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "a0a69c35-3e4b-5184-8ac6-ca3cc0d67c33",
+                  "modelType": "STRIDE",
+                  "type": "Elevation of privilege",
+                  "title": "Host execution exceeds workspace authority",
+                  "severity": "High",
+                  "description": "An approved host command can act with the user’s permissions. A broad session grant may authorize later commands with different effects.",
+                  "mitigation": "Review the actual command and grant scope shown in the terminal. Prefer one-time approval for host commands and review active session grants.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 815,
+              "y": 70
+            },
+            "size": {
+              "width": 140,
+              "height": 140
+            },
+            "attrs": {
+              "text": {
+                "text": "Local MCP\nserver"
+              },
+              "body": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "process",
+            "zIndex": 3,
+            "id": "2759c1cc-d81b-51e8-a87d-0db209a5d79a",
+            "data": {
+              "type": "tm.Process",
+              "name": "Local MCP\nserver",
+              "description": "Started from personal ~/.wren/mcp.json over stdio outside the shell sandbox. Startup precedes individual tool approvals.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "12c60861-7b10-599c-be6a-0753e954af9f",
+                  "modelType": "STRIDE",
+                  "type": "Elevation of privilege",
+                  "title": "Configured server starts with user authority",
+                  "severity": "High",
+                  "description": "Starting an untrusted local server gives it user-level access before any tool-call prompt.",
+                  "mitigation": "Trust and review the executable and personal configuration before startup. Consider isolating servers that need fewer privileges.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "position": {
+              "x": 815,
+              "y": 395
+            },
+            "size": {
+              "width": 140,
+              "height": 75
+            },
+            "attrs": {
+              "text": {
+                "text": "GitHub.com"
+              },
+              "body": {
+                "stroke": "red",
+                "strokeWidth": 3,
+                "strokeDasharray": "none"
+              }
+            },
+            "shape": "actor",
+            "zIndex": 3,
+            "id": "8e2aa7ab-7a85-5423-a3ce-8fefb0fc1fd6",
+            "data": {
+              "type": "tm.Actor",
+              "name": "GitHub.com",
+              "description": "The dedicated GitHub read tool uses the authenticated gh executable and fixed read operations.",
+              "isTrustBoundary": false,
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "hasOpenThreats": true,
+              "threats": [
+                {
+                  "id": "88883f92-d859-5e66-837e-2023acb18184",
+                  "modelType": "STRIDE",
+                  "type": "Tampering",
+                  "title": "Remote issue content influences tool selection",
+                  "severity": "Medium",
+                  "description": "Issue bodies and comments are externally authored and become input to a later model round.",
+                  "mitigation": "Keep remote content identifiable as data and exercise permission checks with untrusted tool results. Fixed read operations already constrain the GitHub tool itself.",
+                  "status": "Open"
+                }
+              ]
+            }
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Tool call / result",
+              "description": "Arguments are validated and results returned to the agent.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "9d12da2f-982c-5abc-910c-fe6c80255ea2",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Tool call / result"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "a1ba99b6-277e-5df6-bab2-19d6cb69a14b"
+            },
+            "target": {
+              "cell": "ab4e4a3d-590d-59b8-91e9-1a511d7549f9"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Read / edit",
+              "description": "Workspace file operations follow path and permission policy.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "efa3b1b4-87f9-5b46-8e44-503da13a44de",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Read / edit"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "ab4e4a3d-590d-59b8-91e9-1a511d7549f9"
+            },
+            "target": {
+              "cell": "0bf8516f-b162-57f5-bd75-8e263d5bc761"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Command / output",
+              "description": "Sandboxed commands can run directly. Host commands require a permission decision or an applicable session grant.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "7f1151bd-e931-51b0-8ad4-ea92b66d573e",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Command / output"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "ab4e4a3d-590d-59b8-91e9-1a511d7549f9"
+            },
+            "target": {
+              "cell": "5d4bed85-339e-5ca2-9c3b-0245f4f0739e"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Arguments / results",
+              "description": "A configured child process receives approved calls and returns untrusted data.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "stdio",
+              "isEncrypted": false,
+              "isPublicNetwork": false,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "c14aa612-99a5-5999-bb7d-b09a75d950c6",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Arguments / results"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "ab4e4a3d-590d-59b8-91e9-1a511d7549f9"
+            },
+            "target": {
+              "cell": "2759c1cc-d81b-51e8-a87d-0db209a5d79a"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "flow",
+            "attrs": {
+              "line": {
+                "stroke": "#333333",
+                "strokeWidth": 1,
+                "targetMarker": {
+                  "name": "block"
+                },
+                "strokeDasharray": "none",
+                "sourceMarker": {
+                  "name": "block"
+                }
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 2,
+            "connector": "smooth",
+            "data": {
+              "type": "tm.Flow",
+              "name": "Read / response",
+              "description": "github_read uses gh to fetch issues, PRs and comments. Private results can enter model context.",
+              "outOfScope": false,
+              "reasonOutOfScope": "",
+              "protocol": "HTTPS",
+              "isEncrypted": true,
+              "isPublicNetwork": true,
+              "hasOpenThreats": false,
+              "threats": [],
+              "isTrustBoundary": false,
+              "isBidirectional": true
+            },
+            "id": "47d5dc25-9e1d-5fcf-999a-933235ac4680",
+            "labels": [
+              {
+                "position": 0.5,
+                "attrs": {
+                  "label": {
+                    "text": "Read / response"
+                  }
+                }
+              }
+            ],
+            "source": {
+              "cell": "ab4e4a3d-590d-59b8-91e9-1a511d7549f9"
+            },
+            "target": {
+              "cell": "8e2aa7ab-7a85-5423-a3ce-8fefb0fc1fd6"
+            },
+            "vertices": []
+          },
+          {
+            "shape": "trust-boundary-curve",
+            "attrs": {
+              "line": {
+                "targetMarker": "",
+                "sourceMarker": ""
+              }
+            },
+            "width": 200,
+            "height": 100,
+            "zIndex": 1,
+            "connector": "smooth",
+            "labels": [
+              {
+                "position": 0.07,
+                "attrs": {
+                  "label": {
+                    "text": "External tool or service"
+                  }
+                }
+              }
+            ],
+            "data": {
+              "type": "tm.Boundary",
+              "name": "External tool or service",
+              "description": "",
+              "isTrustBoundary": true,
+              "hasOpenThreats": false
+            },
+            "id": "b653a599-00ad-5bed-8f51-ed10b791b5ea",
+            "source": {
+              "x": 676,
+              "y": 40
+            },
+            "target": {
+              "x": 676,
+              "y": 510
+            },
+            "vertices": []
+          }
+        ],
+        "thumbnail": "./public/content/images/thumbnail.stride.jpg"
       }
     ],
-    "diagramTop": 1,
+    "diagramTop": 2,
     "reviewer": "Ben",
-    "threatTop": 0
+    "threatTop": 10
   }
 }
