@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Run the pre-commit hooks on every file
-        run: uv run --locked --extra dev pre-commit run --all-files --show-diff-on-failure
+        run: uv run --locked pre-commit run --all-files --show-diff-on-failure
       - name: No new comments, and the baseline only shrinks (D149)
         run: |
           git fetch --no-tags --depth=1 origin main
@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Check source types
-        run: uv run --locked --extra dev basedpyright
+        run: uv run --locked basedpyright
 
   audit:
     name: Dependency audit
@@ -57,7 +57,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Check the locked dependencies for known vulnerabilities
         run: |
-          uv export --locked --all-extras --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          uv export --locked --all-groups --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit --requirement "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip --strict --progress-spinner off
 
   test:
@@ -77,4 +77,4 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Run the tests
-        run: uv run --locked --extra dev pytest -o faulthandler_timeout=60
+        run: uv run --locked pytest -o faulthandler_timeout=60

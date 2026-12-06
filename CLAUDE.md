@@ -17,7 +17,7 @@ Wren is a coding-agent harness for the terminal, built step by step by Claude wi
 - **Tests:** `pytest`, using `FakeProvider`, so no network or API key is needed. Agent tests must leave `history_problems(agent.messages) == []`.
 - **Run only the tests for what you changed; CI runs them all** (D114). Locally, run the matching `tests/test_<module>.py`, or `-k`, not the whole suite. CI runs the full suite on every pull request, on Linux and macOS. Before merging, check it passed with `gh pr checks`, and fix anything it finds first. The lint and format checks (`pre-commit run --all-files`) are quick: run them before each commit if the hook isn't installed.
 - **One commit per step**, on that step's own branch, merged into `main`, unless Ben asks otherwise.
-- **All new work happens in a new git worktree, never in the main checkout.** This keeps parallel sessions and pieces of work from conflicting. Start each one from an up-to-date `main` with `git worktree add .worktrees/<name> -b <branch> main`, and make every edit, test run and commit there. Use `.worktrees/`, not `.claude/worktrees/`: `.claude` is Claude Code's folder, and Wren's sandbox protects it, so every write there needed approval. A new worktree has no `.venv` (it's gitignored), so create one there with the commands below; the main checkout's `.venv/bin/wren` runs the main checkout's code. Once the branch is merged, remove it with `git worktree remove .worktrees/<name>`.
+- **All new work happens in a new git worktree, never in the main checkout.** This keeps parallel sessions and pieces of work from conflicting. Start each one from an up-to-date `main` with `git worktree add .worktrees/<name> -b <branch> main`, and make every edit, test run and commit there. Use `.worktrees/`, not `.claude/worktrees/`: `.claude` is Claude Code's folder, and Wren's sandbox protects it, so every write there needed approval. A new worktree has no `.venv` (it's gitignored); `uv run` creates it on first use, so always run commands through `uv run` from the worktree, never the main checkout's `.venv/bin/`. Once the branch is merged, remove it with `git worktree remove .worktrees/<name>`.
 
 ## Status
 
@@ -72,10 +72,10 @@ Carried over, for whenever they fit (see "Known limits" in journals 03 and 04):
 ## Commands
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest tests/test_tools.py   # the tests for what you changed (CI runs them all)
-.venv/bin/pre-commit run --all-files   # lint and format (ruff), as CI does
+uv sync                                # Wren plus the dev group, as locked (D165); uv, never pip
+uv run pytest tests/test_tools.py      # the tests for what you changed (CI runs them all)
+uv run pre-commit run --all-files      # lint, format and types, as CI does
 gh pr checks                           # did CI pass on this branch's pull request?
-.venv/bin/wren --provider fake      # the app, offline: ls / read / search / write / edit / run
-.venv/bin/wren --provider fake --plain   # the plain REPL
+uv run wren --provider fake         # the app, offline: ls / read / search / write / edit / run
+uv run wren --provider fake --plain   # the plain REPL
 ```

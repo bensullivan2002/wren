@@ -15,7 +15,7 @@ dependencies = [
     "jsonschema>=4",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
