@@ -230,7 +230,7 @@ Every request re-sends the whole conversation, so a long session costs more with
 | `github_read` | Read GitHub.com issues, PRs and repository metadata (never asks) |
 | `mcp__SERVER__TOOL` | A tool from an MCP server in `~/.wren/mcp.json` (always asks) |
 
-The file tools are confined to the working directory, skip folders like `.git`, `node_modules` and `.venv` when listing and searching, and never write inside `.git`. **`shell` is confined only by the sandbox** (macOS): a command can read most of what you can, and one run outside the sandbox, or on a system without one, can do anything you can. The permission prompt is the safeguard for those.
+The file tools are confined to the working directory, skip what git ignores when listing and searching (outside a repository, folders like `node_modules` and `.venv`), and never write inside `.git`. **`shell` is confined only by the sandbox** (macOS): a command can read most of what you can, and one run outside the sandbox, or on a system without one, can do anything you can. The permission prompt is the safeguard for those.
 
 ## Configuration
 
