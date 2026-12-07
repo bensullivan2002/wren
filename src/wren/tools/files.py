@@ -30,6 +30,8 @@ IGNORED_DIRS = frozenset(
     }
 )
 
+_PROTECTED = frozenset(name.casefold() for name in PROTECTED)
+
 
 def resolve(ctx: ToolContext, path: str) -> Path:
     candidate = (ctx.root / path).resolve()
@@ -43,7 +45,7 @@ def resolve(ctx: ToolContext, path: str) -> Path:
 
 def resolve_for_writing(ctx: ToolContext, path: str) -> Path:
     target = resolve(ctx, path)
-    if ".git" in target.relative_to(ctx.root).parts:
+    if ".git" in _names(ctx, target):
         raise ToolError(
             f"'{path}' is inside .git, which Wren's tools never write to. Use git commands instead."
         )
@@ -51,7 +53,11 @@ def resolve_for_writing(ctx: ToolContext, path: str) -> Path:
 
 
 def runs_by_itself(ctx: ToolContext, path: Path) -> bool:
-    return any(part in PROTECTED for part in path.relative_to(ctx.root).parts)
+    return any(name in _PROTECTED for name in _names(ctx, path))
+
+
+def _names(ctx: ToolContext, path: Path) -> list[str]:
+    return [part.casefold() for part in path.relative_to(ctx.root).parts]
 
 
 def is_inside(ctx: ToolContext, path: Path) -> bool:

@@ -196,9 +196,8 @@ class PermissionPrompt(Widget, can_focus=True):
                 classes="detail",
             )
         else:
-            command = request.explanation != ""
             yield Static(
-                Text(("$ " if command else "") + request.detail),
+                Text(("$ " if request.is_command else "") + request.detail),
                 markup=False,
                 classes="detail",
             )

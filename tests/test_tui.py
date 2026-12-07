@@ -9,6 +9,7 @@ The tests are `async def` because the app's event loop is asyncio's;
 pytest-asyncio runs them (see asyncio_mode in pyproject.toml).
 """
 
+import concurrent.futures
 import os
 import threading
 from decimal import Decimal
@@ -26,7 +27,7 @@ from wren.providers.fake import FakeProvider
 from wren.sessions import SessionStore
 from wren.settings import UserDefaults
 from wren.tools import Permissions, ToolRegistry, default_tools, sandbox
-from wren.tools.permissions import FileChange
+from wren.tools.permissions import FileChange, PermissionRequest
 from wren.tui import TERMINAL_LOGO, PermissionPrompt, Picker, WrenApp, change_text
 
 
@@ -394,6 +395,23 @@ async def test_a_command_is_asked_about_in_plain_english_with_the_command_itself
         assert shown.index("Wren says:") < shown.rindex(f"$ {command}")
         await pilot.press("n")
         await finished(app, pilot)
+
+
+async def test_a_question_with_an_explanation_shows_a_dollar_only_for_a_command(
+    tmp_path,
+):
+    arguments = '{\n  "path": "notes.txt"\n}'
+    request = PermissionRequest(
+        title="Use the tool read_file from the MCP server files",
+        explanation="Read the notes file.",
+        detail=arguments,
+    )
+    app = make_app(tmp_path)
+    async with app.run_test(size=(110, 30)) as pilot:
+        await app.show_question(request, concurrent.futures.Future())
+        await until(pilot, lambda: question(app), "the permission question")
+        shown = screen_text(app)
+        assert arguments in shown and "$ {" not in shown
 
 
 async def test_your_messages_the_models_and_the_harnesss_are_styled_apart(tmp_path):

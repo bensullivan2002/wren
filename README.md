@@ -285,7 +285,7 @@ The docs are written to teach, not just to reference:
   9. [Auto mode, and a sandbox to make it safe](docs/journal/09-auto-mode.md)
   10. [Paying with a ChatGPT plan: signing in with OAuth](docs/journal/10-chatgpt-sign-in.md)
 
-Additional entries: [GitHub reads without opening the shell's fence (issue #12)](docs/journal/12-github-reads.md); [Agent evals](docs/journal/19-evals.md).
+Additional entries: [GitHub reads without opening the shell's fence (issue #12)](docs/journal/12-github-reads.md); [Agent evals](docs/journal/19-evals.md); [Protected names, whatever their case](docs/journal/20-protected-names-case.md).
 
 ## Roadmap
 

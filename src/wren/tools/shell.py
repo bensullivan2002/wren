@@ -141,6 +141,7 @@ class Shell(Tool):
             title=title,
             explanation=args.description.strip(),
             detail=args.command,
+            is_command=True,
             scope=scope if word else None,
             scope_label=label if word else "",
         )

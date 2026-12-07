@@ -61,6 +61,8 @@ class PermissionRequest:
 
     change: FileChange | None = None
 
+    is_command: bool = False
+
     contained: bool = False
 
 
