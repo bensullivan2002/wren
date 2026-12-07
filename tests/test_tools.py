@@ -627,6 +627,7 @@ def test_write_file_overwrites_and_shows_the_user_what_would_be_lost(
         ("logo.png", "binary"),
         ("../x.txt", "outside"),
         (".git/hooks/pre-commit", "inside .git"),
+        (".GIT/hooks/pre-commit", "inside .git"),
     ],
 )
 def test_write_file_explains_what_went_wrong(tools, path, message):
@@ -807,6 +808,9 @@ sandbox_only = pytest.mark.skipif(
         (".envrc", False),
         (".vscode/tasks.json", False),
         ("sub/.claude/settings.json", False),
+        (".ENVRC", False),
+        (".VSCode/tasks.json", False),
+        ("sub/.Claude/settings.json", False),
     ],
 )
 def test_an_edit_is_contained_unless_it_could_run_by_itself(
