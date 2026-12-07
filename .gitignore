@@ -9,3 +9,4 @@ build/
 .claude/worktrees/
 .worktrees/
 graphify-out/
+.DS_Store
